@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Annotation, Bookmark, DocEntry, DocMeta, HighlightColor, TranslateResult } from '../../../shared/types'
+import type { Annotation, Bookmark, DocEntry, DocMeta, HighlightColor, Pronunciation, TranslateResult } from '../../../shared/types'
 import { errorMessage, loadLocal, saveLocal, STATUSES } from '../lib/docs'
 import type { ScrollTarget } from '../App'
 import HtmlView from './HtmlView'
@@ -15,7 +15,8 @@ import ArticleView from './ArticleView'
 import ImageView from './ImageView'
 import SheetView from './SheetView'
 import FindBar from './FindBar'
-import { BookmarkList, HighlightToolbar, NotePopover, NotesPanel, TranslatePopover } from './Annotations'
+import { BookmarkList, HighlightToolbar, NotePopover, NotesPanel, PronouncePopover, TranslatePopover } from './Annotations'
+import { speakEnglish, stopSpeaking } from '../lib/speech'
 import { newAnnotationId, type OutlineItem, type ReaderHandle, type ScreenRect, type TextSelection } from './reader'
 import { t } from '../../../shared/i18n'
 import { normalize } from '../../../shared/text'
@@ -295,6 +296,33 @@ export default function DocView(props: Props) {
     }
   }
 
+  // ---------- reading the selected text out loud, with its IPA ----------
+  const [speaking, setSpeaking] = useState<{ sel: TextSelection; pron: Pronunciation | null } | null>(null)
+  /** IPA of the last text asked for (the translation shows it too). */
+  const [pron, setPron] = useState<{ quote: string; pron: Pronunciation } | null>(null)
+  const lookUpIpa = (quote: string): void => {
+    if (pron?.quote === quote) return
+    window.api
+      .pronounce(quote)
+      .then((p) => {
+        setPron({ quote, pron: p })
+        setSpeaking((cur) => (cur && cur.sel.quote === quote ? { ...cur, pron: p } : cur))
+      })
+      .catch(onError)
+  }
+  const say = (text: string, slow = false): void => {
+    if (!speakEnglish(text, slow)) onError(new Error(t('Windows chưa có giọng đọc tiếng Anh. Cài thêm trong Cài đặt Windows → Thời gian & ngôn ngữ → Giọng nói.')))
+  }
+  const speakSelection = (sel: TextSelection): void => {
+    setSpeaking({ sel, pron: pron?.quote === sel.quote ? pron.pron : null })
+    say(sel.quote)
+    lookUpIpa(sel.quote)
+  }
+  const closeSpeaking = useCallback(() => {
+    stopSpeaking()
+    setSpeaking(null)
+  }, [])
+
   // ---------- translating the selected text ----------
   const [translation, setTranslation] = useState<{ sel: TextSelection; loading: boolean; result: TranslateResult | null; error: string | null } | null>(null)
   const translate = async (sel: TextSelection, to: 'vi' | 'en'): Promise<void> => {
@@ -303,6 +331,7 @@ export default function DocView(props: Props) {
     try {
       const result = await window.api.translate(sel.quote, to)
       setTranslation((cur) => (cur && cur.sel === sel ? { sel, loading: false, result, error: null } : cur))
+      if (result.from === 'en') lookUpIpa(sel.quote)
     } catch (err) {
       setTranslation((cur) => (cur && cur.sel === sel ? { sel, loading: false, result: null, error: errorMessage(err) } : cur))
     }
@@ -354,6 +383,7 @@ export default function DocView(props: Props) {
     onSelection: (sel: TextSelection | null) => {
       setSelection(sel)
       setTranslation(null)
+      setSpeaking(null)
     },
     onAnnotationClick: (id: string, rect: ScreenRect) => {
       setSelection(null)
@@ -645,12 +675,27 @@ export default function DocView(props: Props) {
       )}
 
       {findOpen && doc.kind !== 'sheet' && (mode === 'view' || (mode === 'edit' && doc.kind === 'html')) && <FindBar reader={readerRef} focusKey={findFocus} onClose={() => setFindOpen(false)} />}
-      {selection && mode === 'view' && !translation && (
+      {selection && mode === 'view' && !translation && !speaking && (
         <HighlightToolbar
           rect={selection.rect}
           onPick={(c) => void createHighlight(c, false)}
           onNote={() => void createHighlight('yellow', true)}
           onTranslate={() => void translate(selection, loadLocal<'vi' | 'en'>('translate-to', 'vi'))}
+          onSpeak={() => speakSelection(selection)}
+        />
+      )}
+      {speaking && (
+        <PronouncePopover
+          rect={speaking.sel.rect}
+          quote={speaking.sel.quote}
+          pron={speaking.pron}
+          onSpeak={(slow) => say(speaking.sel.quote, slow)}
+          onTranslate={() => {
+            const sel = speaking.sel
+            setSpeaking(null)
+            void translate(sel, 'vi')
+          }}
+          onClose={closeSpeaking}
         />
       )}
       {translation && (
@@ -668,6 +713,8 @@ export default function DocView(props: Props) {
             if (result) void createHighlight('blue', false, sel, result.text).then(() => onInfo(t('Đã thêm bản dịch vào ghi chú.')))
           }}
           onClose={closeTranslation}
+          pron={pron?.quote === translation.sel.quote ? pron.pron : null}
+          onSpeak={() => say(translation.sel.quote)}
         />
       )}
       {editedAnnotation && noteEditor && (

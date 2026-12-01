@@ -185,6 +185,10 @@ const HtmlView = forwardRef<ReaderHandle, Props>(function HtmlView(props, ref) {
 
   return (
     <iframe
+      // A new frame for edit mode (and back), not a new src for the same one: a navigation of
+      // the page that is there (a #hash, a scroll restore) can cancel a src change, leaving the
+      // reading page under the edit bar.
+      key={editMtime !== null ? `edit:${editMtime}` : 'view'}
       ref={frameRef}
       className={`html-frame ${editMtime !== null ? 'editing' : ''}`}
       src={src}

@@ -1091,6 +1091,19 @@ dialog::backdrop { backdrop-filter: blur(3px); }
 .translate-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes sd-blink { 50% { opacity: 1; transform: translateY(-2px); } }
 .hl-translate-btn { color: var(--accent); font-weight: 600; }
+/* Reading out loud + IPA. */
+.hl-speak-btn { color: var(--accent); font-weight: 600; }
+.pronounce-popover {
+  position: fixed; z-index: 60; width: 340px; display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, .22); animation: sd-pop .16s var(--ease);
+}
+.translate-quote-row { display: flex; align-items: flex-start; gap: 6px; }
+.translate-quote-row .translate-quote { flex: 1; min-width: 0; }
+.speak-btn { flex: none; font-size: 14px; }
+.ipa-line { display: flex; flex-direction: column; gap: 2px; }
+.ipa { font-family: 'Segoe UI', 'Noto Sans', 'Lucida Sans Unicode', sans-serif; font-size: 16px; color: var(--accent); user-select: text; }
+.ipa-unknown, .ipa-none { font-size: 11.5px; color: var(--ink-faint); }
 .translate-head .translate-failed { color: #c24a4a; }
 
 /* ---------- hiding the sidebar (Ctrl+\) ---------- */

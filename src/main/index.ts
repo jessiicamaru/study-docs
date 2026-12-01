@@ -19,6 +19,7 @@ import { ScanCache } from './scan-cache'
 import { SearchService } from './search'
 import { NotesStore, sanitizeAnnotation, sanitizeBookmark } from './notes-store'
 import { loadLooseFiles, loadRecent, loadUiSettings, loadWorkspacePaths, loadWorkspaceSettings, markOpened, sanitizeUi, saveLooseFiles, saveSettings, saveWorkspacePaths, saveWorkspaceSettings } from './storage'
+import { pronounce } from './pronounce'
 import { cleanName, isNetworkPath, nameFromFile, readWorkspaceFile, WORKSPACE_EXT, writeWorkspaceFile, type WorkspaceData } from './workspace-file'
 import { isSameOrInside, labelRoots, normalizeRoot, pathKey, rootConflict, rootKeyOf, splitDocId } from './workspace'
 import { canOpenWithDefaultApp } from './open-policy'
@@ -2087,6 +2088,7 @@ function registerIpc(): void {
   })
 
   // Selected text, translated with Google Translate (only that text is sent).
+  ipcMain.handle('pronounce', (_e, text: unknown) => pronounce(String(text ?? '').slice(0, 2000)))
   ipcMain.handle('translate', (_e, text: string, to: string) =>
     translateText(String(text ?? ''), to === 'en' ? 'en' : 'vi', (url, init) => net.fetch(url, init))
   )

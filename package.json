@@ -43,6 +43,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vscode/markdown-it-katex": "^1.1.2",
+    "cmu-pronouncing-dictionary": "^3.0.0",
     "codemirror": "^6.0.2",
     "d3-transition": "^3.0.2",
     "docx-preview": "^0.4.1",

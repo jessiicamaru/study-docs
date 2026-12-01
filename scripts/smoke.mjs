@@ -2248,11 +2248,42 @@ try {
     `saved blocks change kind (only the tag), a divider, blank lines kept (${JSON.stringify(kinds)})`
   )
 
+  step('48. Selected English is read out loud (Windows voices) with its IPA, offline; the translation shows the IPA too')
+  writeFileSync(file('Phát âm.md'), '# Phát âm\n\nThe database throughput is measured per second.\n')
+  await page.waitForSelector('.doc-list .row.doc >> text=Phát âm', { timeout: 10000 })
+  await openDoc('Phát âm')
+  await page.waitForSelector('.markdown p')
+  await selectText(page, '.markdown p', 'throughput')
+  await page.waitForSelector('.hl-toolbar .hl-speak-btn')
+  await page.evaluate(() => {
+    window.__spoken = []
+    const speak = speechSynthesis.speak.bind(speechSynthesis)
+    speechSynthesis.speak = (u) => {
+      window.__spoken.push({ text: u.text, lang: u.lang, voice: u.voice?.name ?? null })
+      speak(u)
+    }
+  })
+  await page.click('.hl-toolbar .hl-speak-btn')
+  await page.waitForSelector('.pronounce-popover .ipa')
+  check((await page.textContent('.pronounce-popover .ipa')) === '/ˈθruˌpʊt/', `the IPA of the word (${await page.textContent('.pronounce-popover .ipa')})`)
+  const spoken = await page.evaluate(() => window.__spoken)
+  check(spoken.length === 1 && spoken[0].text === 'throughput' && spoken[0].lang.startsWith('en') && !!spoken[0].voice, `it is read with an English voice (${JSON.stringify(spoken)})`)
+  await page.click('.pronounce-popover >> text=🐢 Chậm')
+  check((await page.evaluate(() => window.__spoken.length)) === 2, 'read again, slowly')
+  await page.click('.pronounce-popover >> text=文A Dịch')
+  await page.waitForSelector('.translate-popover .translate-text:not(.loading)')
+  await page.waitForSelector('.translate-popover .ipa')
+  check((await page.textContent('.translate-popover .ipa')) === '/ˈθruˌpʊt/', 'the translation of English text shows its IPA and a 🔊 button')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => speechSynthesis.cancel())
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)
   if (errors.length) console.error(['--- console errors ---', ...errors].join('\n'))
   await page.screenshot({ path: shot('error') }).catch(() => {})
+  const frames = await page.evaluate(() => [...document.querySelectorAll('iframe')].map((f) => `${f.className} ${f.src}`)).catch(() => [])
+  console.error(`--- iframes: ${JSON.stringify(frames)}\n--- frames: ${JSON.stringify(page.frames().map((f) => f.url()))}`)
   const lastLines = mainLog.split(/\r?\n/).slice(-25).join('\n')
   console.error(`--- main process log (last lines) ---\n${lastLines}`)
   failures++

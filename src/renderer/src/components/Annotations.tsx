@@ -5,7 +5,7 @@
 //  - NotesPanel: list of a document's highlights in the side panel
 
 import { useEffect, useRef, useState } from 'react'
-import type { Annotation, Bookmark, HighlightColor, TranslateResult } from '../../../shared/types'
+import type { Annotation, Bookmark, HighlightColor, Pronunciation, TranslateResult } from '../../../shared/types'
 import type { ScreenRect } from './reader'
 import { renderNote } from '../lib/note-md'
 import { t } from '../../../shared/i18n'
@@ -38,14 +38,17 @@ export function HighlightToolbar({
   rect,
   onPick,
   onNote,
-  onTranslate
+  onTranslate,
+  onSpeak
 }: {
   rect: ScreenRect
   onPick: (color: HighlightColor) => void
   onNote: () => void
   onTranslate?: () => void
+  /** Read the selection out loud and show its IPA. */
+  onSpeak?: () => void
 }) {
-  const pos = placeNear(rect, onTranslate ? 290 : 230, 40)
+  const pos = placeNear(rect, 230 + (onTranslate ? 60 : 0) + (onSpeak ? 62 : 0), 40)
   return (
     <div className="hl-toolbar" style={pos} role="toolbar" aria-label="Highlight" onMouseDown={(e) => e.preventDefault()}>
       {HIGHLIGHT_COLORS.map((c) => (
@@ -58,6 +61,80 @@ export function HighlightToolbar({
           {t('文A Dịch')}
         </button>
       )}
+      {onSpeak && (
+        <button className="hl-note-btn hl-speak-btn" onClick={onSpeak} title={t('Đọc to và xem phiên âm (tiếng Anh)')}>
+          {t('🔊 Đọc')}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Closes a floating box on a click outside it, or Esc. */
+function useDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void): void {
+  useEffect(() => {
+    const onDown = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) onClose()
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [ref, onClose])
+}
+
+/** The IPA of English words, with the words not in the dictionary named. */
+function IpaLine({ pron }: { pron: Pronunciation }) {
+  if (!pron.ipa) return <div className="ipa-none">{t('Không có phiên âm (không phải từ tiếng Anh, hoặc là tên riêng).')}</div>
+  return (
+    <div className="ipa-line">
+      <span className="ipa" title={t('Phiên âm IPA (Anh – Mỹ)')}>/{pron.ipa}/</span>
+      {pron.unknown.length > 0 && <span className="ipa-unknown">{t('Không có trong từ điển: {0}', { 0: pron.unknown.join(', ') })}</span>}
+      {pron.cut && <span className="ipa-unknown">{t('Chỉ phiên âm vài từ đầu.')}</span>}
+    </div>
+  )
+}
+
+/** Reading the selection: its IPA, and buttons to hear it again (also slowly) or translate it. */
+export function PronouncePopover({
+  rect,
+  quote,
+  pron,
+  onSpeak,
+  onTranslate,
+  onClose
+}: {
+  rect: ScreenRect
+  quote: string
+  pron: Pronunciation | null
+  onSpeak: (slow: boolean) => void
+  onTranslate: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const pos = placeNear(rect, 340, 150)
+  useDismiss(ref, onClose)
+  return (
+    <div className="pronounce-popover" style={pos} ref={ref} role="dialog" aria-label={t('Phát âm')}>
+      <div className="translate-quote" title={quote}>{quote}</div>
+      {pron ? <IpaLine pron={pron} /> : <div className="ipa-line"><span className="translate-dots"><i /><i /><i /></span></div>}
+      <div className="translate-actions">
+        <button className="btn small" onClick={() => onSpeak(false)}>
+          {t('🔊 Đọc lại')}
+        </button>
+        <button className="btn small" onClick={() => onSpeak(true)} title={t('Đọc chậm')}>
+          {t('🐢 Chậm')}
+        </button>
+        <span className="spacer" />
+        <button className="btn small" onClick={onTranslate}>
+          {t('文A Dịch')}
+        </button>
+      </div>
     </div>
   )
 }
@@ -78,7 +155,9 @@ export function TranslatePopover({
   onOtherWay,
   onRetry,
   onKeep,
-  onClose
+  onClose,
+  pron,
+  onSpeak
 }: {
   rect: ScreenRect
   quote: string
@@ -89,31 +168,30 @@ export function TranslatePopover({
   onRetry: () => void
   onKeep: () => void
   onClose: () => void
+  /** IPA of the selection, when it is English. */
+  pron?: Pronunciation | null
+  onSpeak?: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
-  const pos = placeNear(rect, 380, 240)
-  useEffect(() => {
-    const onDown = (e: MouseEvent): void => {
-      if (!ref.current?.contains(e.target as Node)) onClose()
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [onClose])
+  const pos = placeNear(rect, 380, 260)
+  useDismiss(ref, onClose)
+  const english = result?.from === 'en'
   return (
     <div className="translate-popover" style={pos} ref={ref} role="dialog" aria-label={t('Bản dịch')}>
       <div className="translate-head">
         <span className={error ? 'translate-failed' : ''}>{result ? `${langName(result.from)} → ${langName(result.to)}` : error ? t('Không dịch được') : t('Đang dịch…')}</span>
         <span className="translate-by">Google Dịch</span>
       </div>
-      <div className="translate-quote" title={quote}>{quote}</div>
+      <div className="translate-quote-row">
+        <div className="translate-quote" title={quote}>{quote}</div>
+        {english && onSpeak && (
+          <button className="icon-btn small speak-btn" onClick={onSpeak} title={t('Đọc to')} aria-label={t('Đọc to')}>
+            🔊
+          </button>
+        )}
+      </div>
+      {english && pron?.ipa && <IpaLine pron={pron} />}
       <div className={`translate-text ${loading ? 'loading' : ''}`}>
         {loading ? <span className="translate-dots"><i /><i /><i /></span> : error ? <span className="translate-error">{error}</span> : result?.text}
       </div>

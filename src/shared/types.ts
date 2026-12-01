@@ -209,6 +209,16 @@ export interface TranslateResult {
   cut: boolean
 }
 
+/** IPA of selected English words (offline, US English). */
+export interface Pronunciation {
+  /** e.g. "ˈrid / ˈrɛd"; null when none of the words is in the dictionary. */
+  ipa: string | null
+  /** Words not found (shown as written). */
+  unknown: string[]
+  /** The selection had more words than are looked up. */
+  cut: boolean
+}
+
 /** A cell of a spreadsheet as shown: its text, and what it holds. */
 export interface SheetCell {
   text: string
@@ -382,6 +392,8 @@ export interface DocsApi {
   saveHtmlEdits(path: string, edits: HtmlBlockEdit[], expectedMtime: number): Promise<number>
   /** Translates selected text with Google Translate (only that text is sent). */
   translate(text: string, to: 'vi' | 'en'): Promise<TranslateResult>
+  /** IPA of the selected English words, offline. */
+  pronounce(text: string): Promise<Pronunciation>
   /** A CSV or XLSX file as a grid. */
   loadSheet(path: string): Promise<SheetData>
   /** Saves grid edits; resolves with the new modified time. */
