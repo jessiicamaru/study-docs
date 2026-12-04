@@ -105,6 +105,8 @@ export default function MarkdownEditor({ doc, onClose, onDirty, onError }: Props
         doc: '',
         extensions: [
           history(),
+          // Misspelled words get a red line (when spelling is on in Settings).
+          EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off' }),
           drawSelection(),
           highlightActiveLine(),
           placeholder(t('Viết ở đây… Gõ / để chèn tiêu đề, danh sách, bảng, công thức, sơ đồ, ảnh…')),

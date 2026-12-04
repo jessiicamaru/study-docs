@@ -2277,6 +2277,57 @@ try {
   await page.keyboard.press('Escape')
   await page.evaluate(() => speechSynthesis.cancel())
 
+  step('49. English spell check while writing (Windows checker): suggestions on right click; off in Settings')
+  const spell = () => app.evaluate(({ session }) => ({ on: session.defaultSession.isSpellCheckerEnabled(), langs: session.defaultSession.getSpellCheckerLanguages() }))
+  const spellOn = await spell()
+  check(spellOn.on && spellOn.langs.join() === 'en-US', `on by default, English (${JSON.stringify(spellOn)})`)
+  await app.evaluate(({ Menu }) => {
+    globalThis.__realPopup ??= Menu.prototype.popup
+    Menu.prototype.popup = function () {
+      globalThis.__menu = this.items.map((i) => i.label)
+    }
+  })
+  // Typed in an HTML note being edited (the word's place on screen is known there).
+  await openDoc('Kiểu đoạn')
+  await docPathIs('Kiểu đoạn.html')
+  await page.click('.doc-controls >> text=Sửa chữ')
+  const spellFrame = await editPage()
+  await spellFrame.click('p[data-sd-block] >> text=Cuối')
+  await page.keyboard.press('End')
+  await page.keyboard.type(' helo world ') // typed: text set by code is not checked
+  const spellBox = await page.locator('iframe.html-frame').boundingBox()
+  const heloAt = await spellFrame.evaluate(() => {
+    const p = [...document.querySelectorAll('p[data-sd-block]')].find((e) => e.textContent.includes('helo'))
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.data.indexOf('helo')
+      if (i < 0) continue
+      const r = document.createRange()
+      r.setStart(n, i + 1)
+      r.setEnd(n, i + 2)
+      const b = r.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
+    }
+    return null
+  })
+  let suggestions = null
+  for (let i = 0; i < 40 && !suggestions?.includes('hello'); i++) {
+    await app.evaluate(() => (globalThis.__menu = null))
+    await page.mouse.click(spellBox.x + heloAt.x, spellBox.y + heloAt.y, { button: 'right' })
+    await page.waitForTimeout(300)
+    suggestions = await app.evaluate(() => globalThis.__menu)
+  }
+  check(!!suggestions?.includes('hello') && suggestions.some((s) => s?.includes('vào từ điển')), `"helo" gets suggestions on right click (${JSON.stringify(suggestions)})`)
+  await setAnswer('accept')
+  await page.click('.edit-bar >> text=Huỷ (Esc)')
+  await editBarGone()
+  await setAnswer('dismiss')
+  const uiNow = await page.evaluate(() => window.api.getUiSettings())
+  await page.evaluate((u) => window.api.setUiSettings({ ...u, spellcheck: false }), uiNow)
+  check((await spell()).on === false, 'off in Settings')
+  await page.evaluate((u) => window.api.setUiSettings({ ...u, spellcheck: true }), uiNow)
+  await app.evaluate(({ Menu }) => (Menu.prototype.popup = globalThis.__realPopup))
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

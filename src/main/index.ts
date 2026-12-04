@@ -1,6 +1,6 @@
 // Electron main process: owns the window, the file system and the `doc://` protocol.
 
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, protocol, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, promises as fs, readFileSync, watch, type FSWatcher } from 'node:fs'
 import path from 'node:path'
@@ -1748,6 +1748,17 @@ function friendlyWriteError(err: unknown): Error {
   return new Error(t('Không lưu được: {0}', { 0: (err as Error).message }))
 }
 
+/**
+ * Spelling while writing (a red line under "helo"): English, with Windows' own spell checker
+ * (offline, nothing to download, nothing you write is sent). A downloaded Hunspell dictionary
+ * (Vietnamese) made pages stall now and then, so there is none.
+ */
+function applySpellcheck(on: boolean): void {
+  const s = session.defaultSession
+  s.setSpellCheckerEnabled(on)
+  if (on) s.setSpellCheckerLanguages(['en-US'])
+}
+
 // ---------- IPC handlers (called through window.api in the UI) ----------
 
 /** True while the window has an unsaved edit (it tells us through 'app:dirty'). */
@@ -2079,6 +2090,7 @@ function registerIpc(): void {
     nativeTheme.themeSource = clean.theme // also switches prefers-color-scheme for the pages
     pageAccent = clean.accent
     setLanguage(clean.language)
+    applySpellcheck(clean.spellcheck)
     return clean
   })
 
@@ -2157,6 +2169,29 @@ function createWindow(): void {
   })
 
   const { webContents } = win
+
+  // Right click in text being written: spelling suggestions (a word underlined in red), then
+  // cut / copy / paste. Elsewhere the app's own menus (or none) are shown.
+  webContents.on('context-menu', (_e, params) => {
+    if (!params.isEditable) return
+    const items: MenuItemConstructorOptions[] = []
+    // Vietnamese words (with accents) are marked too: no English suggestions for them.
+    const word = /[^\x00-\x7f]/.test(params.misspelledWord) ? '' : params.misspelledWord
+    if (word) {
+      for (const s of params.dictionarySuggestions.slice(0, 6)) items.push({ label: s, click: () => webContents.replaceMisspelling(s) })
+      if (!params.dictionarySuggestions.length) items.push({ label: t('Không có gợi ý'), enabled: false })
+      items.push({ label: t('Thêm "{0}" vào từ điển', { 0: word }), click: () => webContents.session.addWordToSpellCheckerDictionary(word) })
+      items.push({ type: 'separator' })
+    }
+    items.push(
+      { role: 'cut', label: t('Cắt'), enabled: params.editFlags.canCut },
+      { role: 'copy', label: t('Chép'), enabled: params.editFlags.canCopy },
+      { role: 'paste', label: t('Dán'), enabled: params.editFlags.canPaste },
+      { type: 'separator' },
+      { role: 'selectAll', label: t('Chọn tất cả') }
+    )
+    Menu.buildFromTemplate(items).popup({ window: win! })
+  })
 
   // The app window itself never navigates away; web links open in your normal browser.
   webContents.on('will-navigate', (e) => {
@@ -2359,6 +2394,7 @@ if (!app.requestSingleInstanceLock()) {
     registerFileIpc()
     blockNetworkForPrinting()
     const startUi = await loadUiSettings()
+    applySpellcheck(startUi.spellcheck)
     nativeTheme.themeSource = startUi.theme
     pageAccent = startUi.accent
     setLanguage(startUi.language)

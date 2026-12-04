@@ -762,7 +762,7 @@ export function editModeInjection(nonce: string): string {
     el.setAttribute('data-sd-block', '')
     if (isNew) el.setAttribute('data-sd-new', '')
     el.contentEditable = 'true'
-    el.spellcheck = false
+    el.spellcheck = true // the red line only shows when spelling is on in Settings
     el.addEventListener('beforeinput', (e) => {
       if (!ALLOWED.has(e.inputType)) e.preventDefault()
     })

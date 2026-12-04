@@ -167,6 +167,8 @@ export interface UiSettings {
   newNoteKind: 'md' | 'html'
   /** Pasted images: embedded in the file (base64) or saved in an assets/ folder next to it. */
   pasteImages: 'embed' | 'assets'
+  /** Red line under misspelled words while writing (English and Vietnamese). */
+  spellcheck: boolean
 }
 
 export const DEFAULT_UI: UiSettings = {
@@ -180,7 +182,8 @@ export const DEFAULT_UI: UiSettings = {
   showImages: true,
   language: 'vi',
   newNoteKind: 'md',
-  pasteImages: 'embed'
+  pasteImages: 'embed',
+  spellcheck: true
 }
 
 /** One edited block of an HTML document: which element (by position) and its new inner HTML. */

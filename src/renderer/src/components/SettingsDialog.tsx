@@ -281,7 +281,18 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
               onChange={(v) => set('pasteImages', v)}
             />
           </Row>
+          <Row label={t('Kiểm tra chính tả')}>
+            <Segmented
+              value={ui.spellcheck ? 'on' : 'off'}
+              options={[
+                ['on', t('Bật')],
+                ['off', t('Tắt')]
+              ]}
+              onChange={(v) => set('spellcheck', v === 'on')}
+            />
+          </Row>
           <p className="hint">{t('Ctrl+N tạo bài mới; chuột phải vào thư mục hoặc bài để tạo, đổi tên (F2), xoá; kéo bài hoặc thư mục thả vào thư mục khác để chuyển. Ảnh nhúng vào file được thu nhỏ và nén, nên một bài luôn đi kèm đủ ảnh của nó.')}</p>
+          <p className="hint">{t('Kiểm tra chính tả tiếng Anh (bộ kiểm tra của Windows, offline): từ viết sai có gạch đỏ khi viết bài và ghi chú; chuột phải vào từ đó để xem gợi ý sửa hoặc thêm vào từ điển. Chữ tiếng Việt cũng bị gạch: tắt ở đây nếu bạn viết tiếng Việt nhiều. Chỉ là chính tả, không kiểm tra ngữ pháp.')}</p>
         </section>
         </>
       )}
