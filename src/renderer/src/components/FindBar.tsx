@@ -5,7 +5,7 @@ import type { FindResult, ReaderHandle } from './reader'
 import { t } from '../../../shared/i18n'
 
 interface Props {
-  reader: React.RefObject<ReaderHandle | null>
+  reader: React.RefObject<Pick<ReaderHandle, 'find' | 'findStep' | 'clearFind'> | null>
   /** Changes each time Ctrl+F is pressed, so a second Ctrl+F selects the text again. */
   focusKey: number
   onClose: () => void

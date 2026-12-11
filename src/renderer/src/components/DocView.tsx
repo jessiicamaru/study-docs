@@ -13,7 +13,7 @@ import EpubView from './EpubView'
 import PdfView from './PdfView'
 import ArticleView from './ArticleView'
 import ImageView from './ImageView'
-import SheetView from './SheetView'
+import SheetView, { type SheetFind } from './SheetView'
 import FindBar from './FindBar'
 import { BookmarkList, HighlightToolbar, NotePopover, NotesPanel, PronouncePopover, TranslatePopover } from './Annotations'
 import { speakEnglish, stopSpeaking } from '../lib/speech'
@@ -191,6 +191,7 @@ export default function DocView(props: Props) {
 
   const [findOpen, setFindOpen] = useState(false)
   const [findFocus, setFindFocus] = useState(0)
+  const sheetFindRef = useRef<SheetFind>(null)
   useEffect(() => {
     // App sends this for Ctrl+F (typed in the app, an HTML page or a book).
     // Reading, or editing an HTML page (Markdown has its own find while writing).
@@ -400,7 +401,7 @@ export default function DocView(props: Props) {
     ) : doc.kind === 'image' ? (
       <ImageView {...readerProps} doc={doc} onError={onError} />
     ) : doc.kind === 'sheet' ? (
-      <SheetView doc={doc} onError={onError} onInfo={props.onInfo} onDirty={updateDirty} />
+      <SheetView doc={doc} onError={onError} onInfo={props.onInfo} onDirty={updateDirty} findRef={sheetFindRef} />
     ) : doc.kind === 'epub' || doc.kind === 'mobi' ? (
       <EpubView {...readerProps} doc={doc} onError={onError} bookmarks={bookmarks} onBookmarksChange={setBookmarks} />
     ) : doc.kind === 'html' ? (
@@ -674,7 +675,7 @@ export default function DocView(props: Props) {
         </div>
       )}
 
-      {findOpen && doc.kind !== 'sheet' && (mode === 'view' || (mode === 'edit' && doc.kind === 'html')) && <FindBar reader={readerRef} focusKey={findFocus} onClose={() => setFindOpen(false)} />}
+      {findOpen && (mode === 'view' || (mode === 'edit' && doc.kind === 'html')) && <FindBar reader={doc.kind === 'sheet' ? sheetFindRef : readerRef} focusKey={findFocus} onClose={() => setFindOpen(false)} />}
       {selection && mode === 'view' && !translation && !speaking && (
         <HighlightToolbar
           rect={selection.rect}
