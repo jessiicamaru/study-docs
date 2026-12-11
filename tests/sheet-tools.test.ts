@@ -27,3 +27,16 @@ describe('sorting rows by a column', () => {
     expect(sortRows(list, 1, 1).map((r) => r.cells[0])).toEqual(['b', 'a', 'c'])
   })
 })
+
+describe('cell names and Markdown tables', async () => {
+  const { markdownTable, parseCellRef } = await import('../src/renderer/src/lib/sheet-tools')
+  it('reads cell names', () => {
+    expect(parseCellRef('B12')).toEqual({ r: 11, c: 1 })
+    expect(parseCellRef(' $aa$3 ')).toEqual({ r: 2, c: 26 })
+    for (const bad of ['', '12', 'B0', 'B-1', 'ABCD1', 'hello']) expect(parseCellRef(bad)).toBeNull()
+  })
+  it('writes a Markdown table, the first row as header, cells made safe', () => {
+    expect(markdownTable([['Tên', 'Điểm'], ['An', '8'], ['A|B', 'x\ny']])).toBe('| Tên | Điểm |\n| --- | --- |\n| An | 8 |\n| A\\|B | x<br>y |\n')
+    expect(markdownTable([['a', 'b'], ['c']])).toBe('| a | b |\n| --- | --- |\n| c |   |\n')
+  })
+})

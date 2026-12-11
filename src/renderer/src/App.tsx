@@ -252,7 +252,12 @@ export default function App() {
   )
 
   // Settings > Thanh bên can hide pictures (folders of notes often have many).
-  const docs = useMemo(() => (lib?.docs ?? []).filter((d) => ui.showImages || d.kind !== 'image'), [lib?.docs, ui.showImages])
+  // Pictures and code files of the workspace folders can be hidden (Settings); files opened on
+  // their own ("File lẻ") are always listed.
+  const docs = useMemo(() => {
+    const loose = new Set((lib?.roots ?? []).filter((r) => r.loose).map((r) => r.key))
+    return (lib?.docs ?? []).filter((d) => loose.has(d.root) || ((ui.showImages || d.kind !== 'image') && (ui.showCode || d.kind !== 'code')))
+  }, [lib?.docs, lib?.roots, ui.showImages, ui.showCode])
   const meta = lib?.meta ?? {}
   const allTags = useMemo(() => {
     const counts = new Map<string, number>()

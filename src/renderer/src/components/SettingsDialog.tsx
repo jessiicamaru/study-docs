@@ -256,6 +256,16 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
               onChange={(v) => set('showImages', v === 'show')}
             />
           </Row>
+          <Row label={t('File code (.py, .json, .sql...)')}>
+            <Segmented
+              value={ui.showCode ? 'show' : 'hide'}
+              options={[
+                ['show', t('Hiện')],
+                ['hide', t('Ẩn')]
+              ]}
+              onChange={(v) => set('showCode', v === 'show')}
+            />
+          </Row>
           <p className="hint">{t('Bấm vào danh sách bài rồi dùng ↑/↓ để chọn, Enter để mở, ←/→ để thu/mở thư mục. Ẩn ảnh nếu thư mục ghi chú có nhiều ảnh minh hoạ.')}</p>
         </section>
 

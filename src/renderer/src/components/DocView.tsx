@@ -396,7 +396,7 @@ export default function DocView(props: Props) {
   const preview =
     doc.kind === 'pdf' ? (
       <PdfView {...readerProps} doc={doc} onError={onError} />
-    ) : doc.kind === 'docx' || doc.kind === 'txt' ? (
+    ) : doc.kind === 'docx' || doc.kind === 'txt' || doc.kind === 'slides' || doc.kind === 'notebook' || doc.kind === 'code' ? (
       <ArticleView {...readerProps} doc={doc} onError={onError} />
     ) : doc.kind === 'image' ? (
       <ImageView {...readerProps} doc={doc} onError={onError} />

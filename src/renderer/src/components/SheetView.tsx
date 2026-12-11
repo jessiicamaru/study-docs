@@ -4,7 +4,7 @@ import { t } from '../../../shared/i18n'
 import { foldAccents } from '../../../shared/text'
 import { errorMessage, loadLocal, saveLocal } from '../lib/docs'
 import type { FindResult } from './reader'
-import { cellNumber, sortRows } from '../lib/sheet-tools'
+import { cellNumber, markdownTable, parseCellRef, sortRows } from '../lib/sheet-tools'
 
 // A CSV or XLSX file as a grid. Cells are edited in place (Enter / F2 / typing; Enter goes
 // down, Tab goes right, Esc cancels); a block copied from Excel can be pasted. CSV files can
@@ -13,7 +13,9 @@ import { cellNumber, sortRows } from '../lib/sheet-tools'
 //
 // Also: Ctrl+F finds text in every sheet; Shift+click / Shift+arrows select a block (count, sum
 // and average of its numbers are shown; Ctrl+C copies it, Delete empties it); the first row can
-// be pinned as a header; CSV rows can be sorted by a column.
+// be pinned as a header; CSV rows can be sorted by a column; rows can be filtered by text;
+// Ctrl+G goes to a cell ("B12"); columns are widened by dragging their header's edge; a block
+// can be copied as a Markdown table, to paste into a note.
 
 /** What Ctrl+F uses (the same as the other document views). */
 export interface SheetFind {
@@ -59,6 +61,12 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
   const [foundAt, setFoundAt] = useState(0)
   // The first row is a header: it stays in view while scrolling, and sorting leaves it in place.
   const [pinned, setPinned] = useState<boolean>(() => loadLocal<boolean>(`sheet-pin:${doc.path}`, false))
+  // Only the rows that contain this text are shown (the header row too, when pinned).
+  const [filter, setFilter] = useState('')
+  // Ctrl+G: the box where a cell's name is typed ("B12").
+  const [gotoText, setGotoText] = useState<string | null>(null)
+  // Column widths dragged by hand (px), per sheet; remembered for the file.
+  const [widths, setWidths] = useState<Record<number, number>>({})
   const [editing, setEditing] = useState<{ r: number; c: number; draft: string } | null>(null)
   const [shown, setShown] = useState(PAGE)
   const [saving, setSaving] = useState(false)
@@ -138,10 +146,30 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
   }
 
   const focusGrid = (): void => gridRef.current?.focus()
+  /** The rows shown while filtering; null: all of them. */
+  const visibleRows = useMemo(() => {
+    const q = foldAccents(filter.trim())
+    if (!q) return null
+    const list: number[] = []
+    for (let r = 0; r < rowCount; r++) {
+      let hit = pinned && r === 0
+      for (let c = 0; c < colCount && !hit; c++) hit = foldAccents(valueAt(r, c)).includes(q)
+      if (hit) list.push(r)
+    }
+    return list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter, rows, edits, tab, data, pinned, rowCount, colCount])
   const move = (dr: number, dc: number, extend = false): void => {
     if (extend) setAnchor((a) => a ?? sel)
     else setAnchor(null)
-    setSel((s) => ({ r: Math.max(0, Math.min(Math.max(shownRows - 1, 0), s.r + dr)), c: Math.max(0, Math.min(shownCols - 1, s.c + dc)) }))
+    setSel((s) => {
+      let r = Math.max(0, Math.min(Math.max(shownRows - 1, 0), s.r + dr))
+      if (visibleRows && dr && visibleRows.length) {
+        const i = visibleRows.indexOf(s.r)
+        r = visibleRows[Math.max(0, Math.min(visibleRows.length - 1, (i < 0 ? 0 : i) + dr))]
+      }
+      return { r, c: Math.max(0, Math.min(shownCols - 1, s.c + dc)) }
+    })
   }
   // The selected block (one cell when there is no anchor).
   const block = anchor
@@ -239,6 +267,76 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
     }),
     [data, rows, edits, isCsv, tab, sel]
   )
+
+  // ---------- column widths, Ctrl+G, Markdown ----------
+  const widthKey = `sheet-widths:${doc.path}:${tab}`
+  useEffect(() => setWidths(loadLocal<Record<number, number>>(widthKey, {})), [widthKey])
+  const startResize = (c: number, e: React.PointerEvent<HTMLSpanElement>): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    const startX = e.clientX
+    const startW = handle.parentElement!.getBoundingClientRect().width
+    let w = startW
+    const onMove = (ev: PointerEvent): void => {
+      w = Math.round(Math.max(40, Math.min(900, startW + ev.clientX - startX)))
+      setWidths((prev) => ({ ...prev, [c]: w }))
+    }
+    const onUp = (): void => {
+      handle.removeEventListener('pointermove', onMove)
+      handle.removeEventListener('pointerup', onUp)
+      setWidths((prev) => {
+        saveLocal(widthKey, prev)
+        return prev
+      })
+    }
+    handle.addEventListener('pointermove', onMove)
+    handle.addEventListener('pointerup', onUp)
+  }
+  const autoWidth = (c: number): void =>
+    setWidths((prev) => {
+      const next = { ...prev }
+      delete next[c]
+      saveLocal(widthKey, next)
+      return next
+    })
+  const widthStyle = (c: number): React.CSSProperties | undefined => (widths[c] ? { width: widths[c], minWidth: widths[c], maxWidth: widths[c] } : undefined)
+
+  const goTo = (text: string): void => {
+    const ref = parseCellRef(text)
+    setGotoText(null)
+    if (!ref) {
+      onInfo?.(t('"{0}" không phải tên ô (ví dụ: B12).', { 0: text }))
+      focusGrid()
+      return
+    }
+    setFilter('')
+    setShown((n) => Math.max(n, ref.r + PAGE))
+    setAnchor(null)
+    setSel(ref)
+    focusGrid()
+  }
+
+  /** The selected block (or the whole sheet when one cell is selected) as a Markdown table. */
+  const copyMarkdown = (): void => {
+    const whole = blockCells < 2
+    const r1 = whole ? 0 : block.r1
+    const r2 = whole ? Math.min(rowCount, 1000) - 1 : block.r2
+    const c1 = whole ? 0 : block.c1
+    const c2 = whole ? colCount - 1 : block.c2
+    const grid: string[][] = []
+    for (let r = r1; r <= r2; r++) {
+      if (visibleRows && !visibleRows.includes(r)) continue
+      const line: string[] = []
+      for (let c = c1; c <= c2; c++) line.push(valueAt(r, c))
+      grid.push(line)
+    }
+    void navigator.clipboard.writeText(markdownTable(grid)).then(
+      () => onInfo?.(t('Đã chép {0} hàng dạng bảng Markdown: dán vào ghi chú hoặc bài .md.', { 0: Math.max(0, grid.length - 1) })),
+      onError
+    )
+  }
 
   // ---------- pinned header row, sorting (CSV) ----------
   const togglePin = (): void => {
@@ -376,6 +474,11 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
       if (blockCells > 1) onInfo?.(t('Đã chép {0} ô.', { 0: blockCells }))
       return
     }
+    if (ctrl && e.key.toLowerCase() === 'g') {
+      e.preventDefault()
+      setGotoText('')
+      return
+    }
     if (ctrl && e.key.toLowerCase() === 'a') {
       e.preventDefault()
       setAnchor({ r: 0, c: 0 })
@@ -423,12 +526,54 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
   return (
     <div className="sheet-view" onKeyDownCapture={onSaveKey}>
       <div className="sheet-bar">
-        <span className="sheet-ref" title={t('Ô đang chọn')}>{cellRef}</span>
+        {gotoText !== null ? (
+          <input
+            className="sheet-ref sheet-goto"
+            autoFocus
+            value={gotoText}
+            placeholder="B12"
+            aria-label={t('Đi tới ô')}
+            onChange={(e) => setGotoText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') goTo(gotoText)
+              if (e.key === 'Escape') {
+                e.stopPropagation()
+                setGotoText(null)
+                focusGrid()
+              }
+            }}
+            onBlur={() => setGotoText(null)}
+          />
+        ) : (
+          <button className="sheet-ref" title={t('Đi tới ô (Ctrl+G)')} onClick={() => setGotoText('')}>
+            {cellRef}
+          </button>
+        )}
         <span className={`sheet-value ${isFormula(sel.r, sel.c) ? 'formula' : ''}`} title={valueAt(sel.r, sel.c)}>
           {isFormula(sel.r, sel.c) && <span className="fx">ƒ</span>}
           {valueAt(sel.r, sel.c)}
         </span>
+        <input
+          className={`sheet-filter ${filter.trim() ? 'on' : ''}`}
+          type="search"
+          value={filter}
+          placeholder={t('Lọc hàng…')}
+          aria-label={t('Chỉ hiện các hàng có chữ này')}
+          title={t('Chỉ hiện các hàng có chữ này (không phân biệt dấu)')}
+          onChange={(e) => setFilter(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && filter) {
+              e.stopPropagation()
+              setFilter('')
+            }
+            if (e.key === 'Enter') focusGrid()
+          }}
+        />
+        {visibleRows && <span className="sheet-filter-count">{t('{0} hàng', { 0: visibleRows.length - (pinned && visibleRows[0] === 0 ? 1 : 0) })}</span>}
         <span className="sheet-tools">
+          <button className="btn small" onMouseDown={keepFocus} onClick={() => tool(copyMarkdown)} title={t('Chép vùng đang chọn (hoặc cả sheet) dạng bảng Markdown')}>
+            {t('⧉ Markdown')}
+          </button>
           <button className={`btn small ${pinned ? 'on' : ''}`} onMouseDown={keepFocus} onClick={() => tool(togglePin)} aria-pressed={pinned} title={t('Hàng 1 là tiêu đề: luôn hiện khi cuộn, đứng yên khi sắp xếp')}>
             {t('📌 Hàng tiêu đề')}
           </button>
@@ -490,12 +635,20 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
             <tr>
               <th className="corner" />
               {Array.from({ length: shownCols }, (_, c) => (
-                <th key={c} className={c >= block.c1 && c <= block.c2 ? 'on' : ''}>{colName(c)}</th>
+                <th key={c} className={c >= block.c1 && c <= block.c2 ? 'on' : ''} style={widthStyle(c)}>
+                  {colName(c)}
+                  <span
+                    className="col-resize"
+                    title={t('Kéo để đổi độ rộng cột (bấm đúp: tự động)')}
+                    onPointerDown={(e) => startResize(c, e)}
+                    onDoubleClick={() => autoWidth(c)}
+                  />
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {Array.from({ length: Math.max(shownRows, 1) }, (_, r) => (
+            {(visibleRows ? visibleRows.slice(0, shown) : Array.from({ length: Math.max(shownRows, 1) }, (_, r) => r)).map((r) => (
               <tr key={r} className={pinned && r === 0 ? 'pinned' : undefined}>
                 <th className={r >= block.r1 && r <= block.r2 ? 'on' : ''}>{r + 1}</th>
                 {Array.from({ length: shownCols }, (_, c) => {
@@ -506,6 +659,7 @@ export default function SheetView({ doc, onError, onInfo, onDirty, onReady, find
                     <td
                       key={c}
                       data-cell={`${r}:${c}`}
+                      style={widthStyle(c)}
                       className={[
                         `k-${kind}`,
                         selected ? 'sel' : '',

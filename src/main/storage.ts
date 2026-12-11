@@ -130,7 +130,8 @@ export function sanitizeUi(ui: Partial<UiSettings>): UiSettings {
     language: pick(ui.language, ['vi', 'en'] as const, DEFAULT_UI.language),
     newNoteKind: pick(ui.newNoteKind, ['md', 'html'] as const, DEFAULT_UI.newNoteKind),
     pasteImages: pick(ui.pasteImages, ['embed', 'assets'] as const, DEFAULT_UI.pasteImages),
-    spellcheck: typeof ui.spellcheck === 'boolean' ? ui.spellcheck : DEFAULT_UI.spellcheck
+    spellcheck: typeof ui.spellcheck === 'boolean' ? ui.spellcheck : DEFAULT_UI.spellcheck,
+    showCode: typeof ui.showCode === 'boolean' ? ui.showCode : DEFAULT_UI.showCode
   }
 }
 

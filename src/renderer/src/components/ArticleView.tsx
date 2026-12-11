@@ -1,4 +1,5 @@
-// Read-only documents shown as a page of text: plain text (.txt) and Word (.docx). Same reading
+// Read-only documents shown as a page of text: plain text (.txt), Word (.docx), PowerPoint
+// (.pptx, slide by slide), Jupyter notebooks (.ipynb) and code files (with their colours). Same reading
 // features as the other views: outline (Word headings), reading position, Ctrl+F, highlights
 // and notes. The file is never changed.
 //
@@ -15,6 +16,7 @@ import DOMPurify from 'dompurify'
 import type { Annotation, DocEntry } from '../../../shared/types'
 import { createAnchoring } from '../../../shared/anchor'
 import { decodeText } from '../../../shared/text'
+import { CODE_LANGUAGES, extOf } from '../../../shared/code-files'
 import { loadLocal, saveLocal } from '../lib/docs'
 import type { FindResult, ReaderCallbacks, ReaderHandle, ScreenRect } from './reader'
 import { t } from '../../../shared/i18n'
@@ -59,6 +61,31 @@ async function load(doc: DocEntry, view: WordView): Promise<Content> {
     return {
       mode: 'html',
       html: `<pre class="plain-text">${escapeHtml(text)}</pre>`,
+      note: cut ? t('File lớn: chỉ hiện {0} MB đầu. Mở bằng app mặc định để xem hết.', { 0: MAX_TEXT_BYTES / 1024 / 1024 }) : undefined
+    }
+  }
+  if (doc.kind === 'slides') {
+    const { pptxToHtml } = await import('../lib/slides')
+    return { mode: 'html', html: DOMPurify.sanitize(await pptxToHtml(bytes), { USE_PROFILES: { html: true } }) }
+  }
+  if (doc.kind === 'notebook') {
+    const { notebookToHtml } = await import('../lib/notebook')
+    let html: string
+    try {
+      html = notebookToHtml(decodeText(bytes))
+    } catch {
+      throw new Error(t('File này không phải notebook Jupyter hợp lệ.'))
+    }
+    return { mode: 'html', html: DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true } }) }
+  }
+  if (doc.kind === 'code') {
+    const { highlightCode } = await import('../lib/notebook')
+    const cut = bytes.length > MAX_TEXT_BYTES
+    const text = decodeText(cut ? bytes.subarray(0, MAX_TEXT_BYTES) : bytes)
+    const lang = CODE_LANGUAGES[extOf(doc.path)] ?? ''
+    return {
+      mode: 'html',
+      html: DOMPurify.sanitize(`<pre class="code-file"><code class="hljs">${highlightCode(text, lang)}</code></pre>`),
       note: cut ? t('File lớn: chỉ hiện {0} MB đầu. Mở bằng app mặc định để xem hết.', { 0: MAX_TEXT_BYTES / 1024 / 1024 }) : undefined
     }
   }

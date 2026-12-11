@@ -12,6 +12,8 @@ import path from 'node:path'
 import type { DocEntry, DocKind } from '../shared/types'
 import { openZip, type ZipReader } from './zip'
 import { decodeText } from '../shared/text'
+import { CODE_LANGUAGES } from '../shared/code-files'
+import { notebookText, notebookTitle, pptxText, pptxTitle } from './office-text'
 
 /** A document as found inside one folder: `path` is relative to that folder. */
 export type ScannedDoc = Omit<DocEntry, 'root' | 'rel'>
@@ -63,6 +65,10 @@ const EXTENSIONS: Record<string, DocKind> = {
   '.azw': 'mobi',
   '.docx': 'docx',
   '.txt': 'txt',
+  '.log': 'txt',
+  '.pptx': 'slides',
+  '.ipynb': 'notebook',
+  ...Object.fromEntries(Object.keys(CODE_LANGUAGES).map((ext) => [ext, 'code' as const])),
   '.csv': 'sheet',
   '.xlsx': 'sheet',
   '.png': 'image',
@@ -76,7 +82,8 @@ const EXTENSIONS: Record<string, DocKind> = {
 }
 
 function shouldSkipDir(name: string): boolean {
-  return name.startsWith('.') || name === 'node_modules'
+  // Hidden folders, and what tools put in code projects (packages, caches, virtual environments).
+  return name.startsWith('.') || name === 'node_modules' || name === '__pycache__' || name === 'venv'
 }
 
 /** Every sub-folder of a workspace folder ("a/b", forward slashes); hidden ones and node_modules left out. */
@@ -195,6 +202,8 @@ async function readEntry(
     if (kind === 'epub') title = await epubTitle(abs).catch(() => '')
     if (kind === 'mobi') title = await mobiTitle(abs).catch(() => '')
     if (kind === 'docx') title = await docxTitle(abs).catch(() => '')
+    if (kind === 'slides' && stat.size <= MAX_HASH_BYTES * 20) title = await fs.readFile(abs).then(pptxTitle).catch(() => '')
+    if (kind === 'notebook' && stat.size <= MAX_NOTE_BYTES) title = await fs.readFile(abs, 'utf8').then(notebookTitle).catch(() => '')
     const info = { title: title || fallbackTitle, hash }
     cache?.set(abs, stat.size, stat.mtimeMs, info)
     return { ...base, ...info }
@@ -209,7 +218,16 @@ export async function extractText(abs: string, kind: DocKind): Promise<string> {
   if (kind === 'mobi') return (await import('./mobi-text')).mobiText(abs, MAX_BOOK_TEXT)
   if (kind === 'docx') return docxText(abs)
   if (kind === 'image') return ''
-  if (kind === 'txt') {
+  if (kind === 'slides') return pptxText(await fs.readFile(abs)).catch(() => '')
+  if (kind === 'notebook') {
+    if ((await fs.stat(abs)).size > MAX_NOTE_BYTES) return ''
+    try {
+      return notebookText(await fs.readFile(abs, 'utf8'))
+    } catch {
+      return ''
+    }
+  }
+  if (kind === 'txt' || kind === 'code') {
     const file = await fs.open(abs, 'r')
     try {
       // Big text files (logs...) are searched in their first part only.

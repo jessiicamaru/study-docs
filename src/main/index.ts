@@ -20,6 +20,7 @@ import { SearchService } from './search'
 import { NotesStore, sanitizeAnnotation, sanitizeBookmark } from './notes-store'
 import { loadLooseFiles, loadRecent, loadUiSettings, loadWorkspacePaths, loadWorkspaceSettings, markOpened, sanitizeUi, saveLooseFiles, saveSettings, saveWorkspacePaths, saveWorkspaceSettings } from './storage'
 import { pronounce } from './pronounce'
+import { CODE_LANGUAGES, extOf } from '../shared/code-files'
 import { cleanName, isNetworkPath, nameFromFile, readWorkspaceFile, WORKSPACE_EXT, writeWorkspaceFile, type WorkspaceData } from './workspace-file'
 import { isSameOrInside, labelRoots, normalizeRoot, pathKey, rootConflict, rootKeyOf, splitDocId } from './workspace'
 import { canOpenWithDefaultApp } from './open-policy'
@@ -282,7 +283,9 @@ async function pushSnapshot(): Promise<void> {
 // ---------- opening a file from Explorer (issue #24) ----------
 
 /** File types the installer associates with the app. */
-const OPENABLE = /\.(md|markdown|html?|pdf|docx|txt|epub|mobi|azw3?|png|jpe?g|gif|webp|svg|bmp|avif)$/i
+const OPENABLE = /\.(md|markdown|html?|pdf|docx|pptx|ipynb|txt|log|csv|xlsx|epub|mobi|azw3?|png|jpe?g|gif|webp|svg|bmp|avif)$/i
+/** A file the app can open: a document above, or a code / data file. */
+const canOpen = (file: string): boolean => OPENABLE.test(file) || extOf(file) in CODE_LANGUAGES
 /** A file to show once the UI is ready and its folder has been scanned. */
 let pendingFile: string | null = null
 /** True once the UI asked for the library, so it is listening for doc:navigate. */
@@ -292,7 +295,7 @@ let uiReady = false
 function filesInArgs(argv: string[], cwd = process.cwd()): string[] {
   return argv
     .slice(1)
-    .filter((a) => !a.startsWith('-') && OPENABLE.test(a))
+    .filter((a) => !a.startsWith('-') && canOpen(a))
     .map((a) => path.resolve(cwd, a))
 }
 
@@ -1349,7 +1352,8 @@ function registerCalendarIpc(): void {
       title: t('Chọn tài liệu để gắn vào lịch'),
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: t('Tài liệu'), extensions: ['md', 'markdown', 'html', 'htm', 'pdf', 'docx', 'txt', 'csv', 'xlsx', 'epub', 'mobi', 'azw3', 'azw'] },
+        { name: t('Tài liệu'), extensions: ['md', 'markdown', 'html', 'htm', 'pdf', 'docx', 'pptx', 'ipynb', 'txt', 'log', 'csv', 'xlsx', 'epub', 'mobi', 'azw3', 'azw'] },
+        { name: t('Code và dữ liệu'), extensions: Object.keys(CODE_LANGUAGES).map((e) => e.slice(1)) },
         { name: t('Ảnh'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] }
       ]
     })
@@ -1803,7 +1807,8 @@ function registerIpc(): void {
       title: t('Mở tài liệu'),
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: t('Tài liệu'), extensions: ['md', 'markdown', 'html', 'htm', 'pdf', 'docx', 'txt', 'csv', 'xlsx', 'epub', 'mobi', 'azw3', 'azw'] },
+        { name: t('Tài liệu'), extensions: ['md', 'markdown', 'html', 'htm', 'pdf', 'docx', 'pptx', 'ipynb', 'txt', 'log', 'csv', 'xlsx', 'epub', 'mobi', 'azw3', 'azw'] },
+        { name: t('Code và dữ liệu'), extensions: Object.keys(CODE_LANGUAGES).map((e) => e.slice(1)) },
         { name: t('Ảnh'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] }
       ]
     })

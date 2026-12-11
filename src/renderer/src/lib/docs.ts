@@ -119,6 +119,9 @@ export function saveLocal(key: string, value: unknown): void {
 /** Short badge text for a document type. */
 export function kindLabel(kind: DocEntry['kind'], path?: string): string {
   if (kind === 'sheet') return path?.toLowerCase().endsWith('.csv') ? 'CSV' : 'XLSX'
+  if (kind === 'slides') return 'PPTX'
+  if (kind === 'notebook') return 'IPYNB'
+  if (kind === 'code') return (path?.split('.').pop() ?? 'code').toUpperCase().slice(0, 5)
   return kind === 'image' ? t('ẢNH') : kind.toUpperCase()
 }
 

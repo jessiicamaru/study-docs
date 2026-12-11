@@ -981,6 +981,35 @@ dialog::backdrop { backdrop-filter: blur(3px); }
 
 /* ---------- spreadsheets (CSV, XLSX) ---------- */
 .kind-sheet { background: color-mix(in srgb, var(--st-done) 16%, transparent); color: var(--st-done); }
+.kind-slides { background: color-mix(in srgb, #d9622b 18%, transparent); color: #d9622b; }
+.kind-notebook { background: color-mix(in srgb, #e3792b 16%, transparent); color: #e07a2f; }
+.kind-code { background: color-mix(in srgb, #2f8f83 16%, transparent); color: #2f9a8c; }
+
+/* PowerPoint: a card per slide, its notes below. */
+.article-slides .slide { border: 1px solid var(--line); border-radius: 12px; padding: 4px 22px 16px; margin: 0 0 22px; background: var(--paper); box-shadow: 0 1px 3px rgba(0, 0, 0, .05); }
+.article-slides .slide h2 { display: flex; align-items: baseline; gap: 10px; margin-top: .8em; }
+.article-slides h2[data-slide]::before { content: attr(data-slide); flex: none; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 7px; }
+.article-slides li.lvl-1 { margin-left: 1.4em; } .article-slides li.lvl-2 { margin-left: 2.8em; } .article-slides li.lvl-3, .article-slides li.lvl-4 { margin-left: 4.2em; }
+.article-slides figure { margin: .8em 0; } .article-slides figure img { max-width: 100%; max-height: 420px; border-radius: 6px; }
+.article-slides .slide-empty { color: var(--ink-faint); font-style: italic; }
+.article-slides .slide-notes { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--accent-soft); background: color-mix(in srgb, var(--accent) 5%, transparent); border-radius: 0 8px 8px 0; font-size: .92em; }
+.article-slides .slide-notes-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-faint); margin-bottom: 2px; }
+.article-slides table, .article-notebook .nb-html table { border-collapse: collapse; margin: .8em 0; }
+.article-slides td, .article-notebook .nb-html td, .article-notebook .nb-html th { border: 1px solid var(--line); padding: 4px 10px; }
+
+/* Jupyter: code cells with their prompt, outputs under them. */
+.article-notebook .nb-code { position: relative; margin: 1.2em 0 .3em; }
+.article-notebook .nb-prompt { font: 600 11.5px var(--mono); color: var(--ink-faint); margin-bottom: 3px; }
+.article-notebook .nb-code pre { margin: 0; }
+.article-notebook .nb-outputs { margin: 0 0 1.2em; padding-left: 12px; border-left: 3px solid var(--line); }
+.article-notebook pre.nb-out { background: none; color: var(--ink); padding: 6px 0; margin: 0; font-size: 13px; white-space: pre-wrap; }
+.article-notebook pre.nb-err { color: #c24a4a; }
+.article-notebook .nb-out-img img { max-width: 100%; background: #fff; border-radius: 4px; }
+.article-notebook .nb-html { overflow-x: auto; font-size: 13px; }
+.article-notebook pre.nb-raw { background: var(--code-bg); color: var(--ink); }
+
+/* Code files: one dark block, lines kept as they are. */
+.article-code pre.code-file { font-size: 13px; line-height: 1.55; tab-size: 4; white-space: pre; }
 .sheet-view { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
 .sheet-loading, .sheet-error { padding: 24px; color: var(--ink-soft); }
 .sheet-error { color: #c24a4a; }
@@ -992,6 +1021,13 @@ dialog::backdrop { backdrop-filter: blur(3px); }
   flex: none; min-width: 56px; text-align: center; font: 600 12.5px var(--mono); color: var(--accent);
   padding: 4px 8px; border-radius: 7px; background: var(--accent-soft);
 }
+button.sheet-ref { border: none; cursor: pointer; }
+input.sheet-goto { width: 80px; border: 1px solid var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); background: var(--paper); }
+.sheet-filter { width: 150px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12.5px; outline: none; }
+.sheet-filter:focus, .sheet-filter.on { border-color: var(--accent); }
+.sheet-filter-count { font-size: 12px; color: var(--accent); white-space: nowrap; }
+.sheet-grid thead th .col-resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 7px; cursor: col-resize; z-index: 1; touch-action: none; }
+.sheet-grid thead th .col-resize:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .sheet-value {
   flex: 1 1 200px; min-width: 120px; max-width: 520px; padding: 4px 10px; border-radius: 7px;
   border: 1px solid var(--line); background: var(--paper); font-size: 13px; color: var(--ink);

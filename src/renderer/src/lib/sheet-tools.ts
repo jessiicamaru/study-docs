@@ -27,3 +27,22 @@ export function sortRows<T extends { cells: string[] }>(rows: T[], col: number, 
     })
     .map((x) => x.r)
 }
+
+/** "B12" -> { r: 11, c: 1 } (zero-based); "$B$12" and lower case work too. Null when it isn't a cell name. */
+export function parseCellRef(text: string): { r: number; c: number } | null {
+  const m = /^\s*\$?([a-z]{1,3})\$?(\d{1,7})\s*$/i.exec(text)
+  if (!m) return null
+  let c = 0
+  for (const ch of m[1].toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64)
+  const r = Number(m[2])
+  return r >= 1 ? { r: r - 1, c: c - 1 } : null
+}
+
+/** Rows as a Markdown table: the first row is the header. "|" and line breaks in cells are kept safe. */
+export function markdownTable(rows: string[][]): string {
+  if (!rows.length) return ''
+  const width = Math.max(1, ...rows.map((r) => r.length))
+  const cell = (v: string | undefined): string => (v ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim()
+  const line = (r: string[]): string => `| ${Array.from({ length: width }, (_, i) => cell(r[i]) || ' ').join(' | ')} |`
+  return [line(rows[0]), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)].join('\n') + '\n'
+}

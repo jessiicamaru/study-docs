@@ -7,7 +7,7 @@ import type { CalDocRef, CalEventData, CalEventDetail, CalOccurrence, CalSubscri
  * PDF viewer; epub books are read (and annotated) with epub.js.
  */
 /** mobi = Kindle books (.mobi, .azw3, .azw), read like EPUB. */
-export type DocKind = 'md' | 'html' | 'pdf' | 'epub' | 'mobi' | 'docx' | 'txt' | 'image' | 'sheet'
+export type DocKind = 'md' | 'html' | 'pdf' | 'epub' | 'mobi' | 'docx' | 'txt' | 'image' | 'sheet' | 'slides' | 'notebook' | 'code'
 
 /** How far along you are with a document. */
 export type StudyStatus = 'new' | 'learning' | 'review' | 'done'
@@ -169,6 +169,8 @@ export interface UiSettings {
   pasteImages: 'embed' | 'assets'
   /** Red line under misspelled words while writing (English and Vietnamese). */
   spellcheck: boolean
+  /** List code and data files (.py, .json, .sql...) in the sidebar. Off for folders with projects in them. */
+  showCode: boolean
 }
 
 export const DEFAULT_UI: UiSettings = {
@@ -183,7 +185,8 @@ export const DEFAULT_UI: UiSettings = {
   language: 'vi',
   newNoteKind: 'md',
   pasteImages: 'embed',
-  spellcheck: true
+  spellcheck: true,
+  showCode: false
 }
 
 /** One edited block of an HTML document: which element (by position) and its new inner HTML. */

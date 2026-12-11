@@ -86,16 +86,16 @@ writeFileSync(
   })()
   // #1: open another file without anyone clicking
   const act = () => {
-    if (location.hash === '#run-py') location = 'tool.py'
-    if (location.hash === '#run-txt') location = 'slides.pptx'
+    if (location.hash === '#run-py') location = 'tool.vbs'
+    if (location.hash === '#run-txt') location = 'slides.odp'
     if (location.hash === '#popups') for (let i = 0; i < 5; i++) window.open('https://example.com/tab' + i)
   }
   act()
   addEventListener('hashchange', act)
 </script></body></html>`
 )
-writeFileSync(path.join(library, 'backend', 'tool.py'), 'print("this must never run")\n')
-writeFileSync(path.join(library, 'backend', 'slides.pptx'), 'not opened by the app')
+writeFileSync(path.join(library, 'backend', 'tool.vbs'), 'WScript.Echo "this must never run"\n')
+writeFileSync(path.join(library, 'backend', 'slides.odp'), 'not opened by the app')
 // A book whose outline points at sections inside ONE file (common in real books): the
 // outline must follow the page you are on, not stay on the first section of that file.
 {
@@ -973,13 +973,13 @@ try {
   await runInPage('#run-py')
   await page.waitForTimeout(800)
   const afterPy = await app.evaluate(() => ({ opened: globalThis.__opened.length, revealed: globalThis.__revealed.length }))
-  check(afterPy.opened === 0 && afterPy.revealed === 1, 'a page navigating to a .py file only shows it in Explorer, never runs it')
+  check(afterPy.opened === 0 && afterPy.revealed === 1, 'a page navigating to a script (.vbs) only shows it in Explorer, never runs it')
   await openDoc('Tài liệu lạ')
   await page.waitForTimeout(800)
   await runInPage('#run-txt')
   await page.waitForTimeout(800)
   const afterTxt = { opened: await app.evaluate(() => globalThis.__opened.length), asked: (await page.evaluate(() => window.__smokeAsked)) - askedBefore }
-  check(afterTxt.asked === 1 && afterTxt.opened === 0, 'a page opening a .pptx file (not read by the app) asks first (answered "Không": nothing opened)')
+  check(afterTxt.asked === 1 && afterTxt.opened === 0, 'a page opening an .odp file (not read by the app) asks first (answered "Không": nothing opened)')
   await app.evaluate(({ shell, dialog }) => {
     Object.assign(shell, { openPath: globalThis.__real.openPath, showItemInFolder: globalThis.__real.showItemInFolder })
   })
@@ -2349,8 +2349,13 @@ try {
   await page.click('.sheet-grid td[data-cell="4:1"]', { modifiers: ['Shift'] })
   const sheetStats = await page.textContent('.sheet-stats')
   check(sheetStats.includes('Đếm: 4') && /Tổng: 30[.,]5/.test(sheetStats) && /TB: 7[.,]625/.test(sheetStats) && (await page.textContent('.sheet-ref')) === 'B2:B5', `a block shows count, sum and average (${sheetStats})`)
+  await app.evaluate(({ clipboard }) => clipboard.writeText(''))
   await page.keyboard.press('Control+C')
-  const copiedBlock = await app.evaluate(({ clipboard }) => clipboard.readText())
+  let copiedBlock = ''
+  for (let i = 0; i < 20 && !copiedBlock; i++) {
+    await page.waitForTimeout(100) // the copy is written a moment later
+    copiedBlock = await app.evaluate(({ clipboard }) => clipboard.readText())
+  }
   check(copiedBlock.replace(/\r\n/g, '\n') === '8\n6.5\n9\n7', `Ctrl+C copies the block, a line per row (${JSON.stringify(copiedBlock)})`)
   await page.click('.sheet-tools >> text=📌 Hàng tiêu đề')
   await page.click('.sheet-tools >> text=Z→A')
@@ -2358,6 +2363,68 @@ try {
   await page.waitForFunction(() => !document.querySelector('.sheet-dirty'))
   check(read('Lớp học.csv') === 'Tên,Điểm\nBình,9\nAn,8\nDung,7\nDũng,6.5\n', `sorted by the column, the header row left on top, saved (${JSON.stringify(read('Lớp học.csv'))})`)
   check((await page.locator('.sheet-grid tr.pinned').count()) === 1, 'the header row stays pinned')
+
+  step('51. Spreadsheets: filter rows, Ctrl+G to a cell, copy as a Markdown table, column widths')
+  await page.fill('.sheet-filter', 'dung')
+  await page.waitForFunction(() => document.querySelectorAll('.sheet-grid tbody tr').length === 3)
+  check((await page.textContent('.sheet-filter-count')) === '2 hàng' && (await page.locator('.sheet-grid tbody tr.pinned').count()) === 1, 'the filter keeps the header row and the 2 matching rows')
+  await page.fill('.sheet-filter', '')
+  await page.waitForFunction(() => document.querySelectorAll('.sheet-grid tbody tr').length === 5)
+  await page.click('.sheet-grid td[data-cell="0:0"]')
+  await page.keyboard.press('Control+G')
+  await page.waitForSelector('input.sheet-goto')
+  await page.fill('input.sheet-goto', 'b3')
+  await page.press('input.sheet-goto', 'Enter')
+  await page.waitForFunction(() => document.querySelector('.sheet-ref')?.textContent === 'B3')
+  check((await page.textContent('.sheet-grid td.sel')) === '8', 'Ctrl+G goes to the cell typed')
+  await page.click('.sheet-grid td[data-cell="0:0"]')
+  await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+  await page.click('.sheet-tools >> text=⧉ Markdown')
+  let md = ''
+  for (let i = 0; i < 20 && !md; i++) {
+    await page.waitForTimeout(100)
+    md = (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n')
+  }
+  check(md === '| Tên | Điểm |\n| --- | --- |\n| Bình | 9 |\n| An | 8 |\n| Dung | 7 |\n| Dũng | 6.5 |\n', `the sheet copied as a Markdown table (${JSON.stringify(md)})`)
+  const colA = page.locator('.sheet-grid thead th').nth(1)
+  const colBefore = (await colA.boundingBox()).width
+  const colGrip = await colA.locator('.col-resize').boundingBox()
+  await page.mouse.move(colGrip.x + 3, colGrip.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(colGrip.x + 120, colGrip.y + 8, { steps: 6 })
+  await page.mouse.up()
+  const colAfter = (await colA.boundingBox()).width
+  check(colAfter > colBefore + 80, `a column is widened by dragging its edge (${Math.round(colBefore)} -> ${Math.round(colAfter)})`)
+
+  step('52. More kinds of files: PowerPoint slides, Jupyter notebooks, code files (listed when turned on)')
+  const deck = new JSZip()
+  const pns = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+  const pshape = (type, text) => `<p:sp><p:nvSpPr><p:nvPr>${type ? `<p:ph type="${type}"/>` : '<p:ph idx="1"/>'}</p:nvPr></p:nvSpPr><p:txBody>${text.map((x) => `<a:p><a:r><a:t>${x}</a:t></a:r></a:p>`).join('')}</p:txBody></p:sp>`
+  deck.file('ppt/presentation.xml', `<p:presentation ${pns}><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/></p:sldIdLst></p:presentation>`)
+  deck.file('ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/><Relationship Id="rId3" Target="slides/slide2.xml"/></Relationships>')
+  deck.file('ppt/slides/slide1.xml', `<p:sld ${pns}><p:cSld><p:spTree>${pshape('ctrTitle', ['Bài giảng mạng'])}${pshape('subTitle', ['Tuần 2'])}</p:spTree></p:cSld></p:sld>`)
+  deck.file('ppt/slides/slide2.xml', `<p:sld ${pns}><p:cSld><p:spTree>${pshape('title', ['Mô hình OSI'])}${pshape(null, ['Tầng vật lý', 'Tầng liên kết'])}</p:spTree></p:cSld></p:sld>`)
+  writeFileSync(file('Mạng.pptx'), await deck.generateAsync({ type: 'nodebuffer' }))
+  writeFileSync(file('Thực hành.ipynb'), JSON.stringify({ metadata: { kernelspec: { language: 'python' } }, cells: [{ cell_type: 'markdown', source: '# Thực hành Python' }, { cell_type: 'code', execution_count: 1, source: 'print(1 + 1)', outputs: [{ output_type: 'stream', name: 'stdout', text: '2\n' }] }] }))
+  writeFileSync(file('backend/hash_ring.py'), 'def node_for(key):\n    return hash(key) % 3\n')
+  await page.waitForSelector('.doc-list .row.doc >> text=Bài giảng mạng', { timeout: 10000 })
+  await openDoc('Bài giảng mạng')
+  await page.waitForSelector('.article-slides .slide')
+  check((await page.locator('.article-slides .slide').count()) === 2 && (await page.locator('.article-slides li').count()) === 2, 'a PowerPoint file shows each slide: its title, its bullets')
+  check((await page.textContent('.doc-list .row.doc:has-text("Bài giảng mạng") .kind')) === 'PPTX', 'listed as PPTX, titled by its first slide')
+  await openDoc('Thực hành Python')
+  await page.waitForSelector('.article-notebook .nb-code')
+  check((await page.textContent('.article-notebook pre.nb-out')).trim() === '2' && (await page.locator('.article-notebook .nb-code .hljs-built_in, .article-notebook .nb-code .hljs-number').count()) > 0, 'a notebook shows its cells, coloured code and saved outputs')
+  check((await page.locator('.doc-list .row.doc >> text=hash_ring').count()) === 0, 'code files are not listed until turned on in Settings')
+  const uiCode = await page.evaluate(() => window.api.getUiSettings())
+  await page.evaluate((u) => window.api.setUiSettings({ ...u, showCode: true }), uiCode)
+  await page.reload()
+  await installAnswerer()
+  await page.waitForSelector('.doc-list .row.doc >> text=hash_ring', { timeout: 10000 })
+  await openDoc('hash_ring')
+  await page.waitForSelector('.article-code pre.code-file .hljs-keyword')
+  check(true, 'a code file opens with its colours once code files are shown')
+  await page.evaluate((u) => window.api.setUiSettings({ ...u, showCode: false }), uiCode)
 
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
