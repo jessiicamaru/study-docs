@@ -76,18 +76,6 @@ export async function pptxText(bytes: Uint8Array | Buffer): Promise<string> {
   return parts.join('\n\n').slice(0, MAX_TEXT)
 }
 
-/** The presentation's title (its properties), else the text of the first slide's title. */
-export async function pptxTitle(bytes: Uint8Array | Buffer): Promise<string> {
-  const zip = await JSZip.loadAsync(bytes)
-  const core = await zip.file('docProps/core.xml')?.async('string')
-  const title = core && /<dc:title>([^<]*)<\/dc:title>/.exec(core)?.[1]
-  if (title?.trim()) return decodeXml(title.trim())
-  const [first] = await slideFiles(zip)
-  const xml = first ? ((await zip.file(first)?.async('string')) ?? '') : ''
-  const sp = [...xml.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/g)].find((m) => /<p:ph [^>]*type="(ctrTitle|title)"/.test(m[0]))
-  return sp ? (drawingParagraphs(sp[0])[0] ?? '').replace(/\s+/g, ' ').slice(0, 200) : ''
-}
-
 interface NotebookCell {
   cell_type?: string
   source?: string | string[]

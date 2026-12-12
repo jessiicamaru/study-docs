@@ -13,7 +13,7 @@ import type { DocEntry, DocKind } from '../shared/types'
 import { openZip, type ZipReader } from './zip'
 import { decodeText } from '../shared/text'
 import { CODE_LANGUAGES } from '../shared/code-files'
-import { notebookText, notebookTitle, pptxText, pptxTitle } from './office-text'
+import { notebookText, notebookTitle, pptxText } from './office-text'
 
 /** A document as found inside one folder: `path` is relative to that folder. */
 export type ScannedDoc = Omit<DocEntry, 'root' | 'rel'>
@@ -188,9 +188,11 @@ async function readEntry(
     const name = path.basename(abs)
     const base = { path: rel, name, kind, size: stat.size, mtime: stat.mtimeMs }
     const cached = cache?.get(abs, stat.size, stat.mtimeMs)
-    if (cached) return { ...base, title: cached.title, hash: cached.hash }
-
     const fallbackTitle = name.replace(/\.[^.]+$/, '')
+    // The title saved inside a PowerPoint file is often the one of the template or of an older
+    // deck, so presentations go by their file name.
+    if (cached) return { ...base, title: kind === 'slides' ? fallbackTitle : cached.title, hash: cached.hash }
+
     let title = ''
     let hash: string | undefined
     if (stat.size <= maxRead(kind)) {
@@ -202,7 +204,6 @@ async function readEntry(
     if (kind === 'epub') title = await epubTitle(abs).catch(() => '')
     if (kind === 'mobi') title = await mobiTitle(abs).catch(() => '')
     if (kind === 'docx') title = await docxTitle(abs).catch(() => '')
-    if (kind === 'slides' && stat.size <= MAX_HASH_BYTES * 20) title = await fs.readFile(abs).then(pptxTitle).catch(() => '')
     if (kind === 'notebook' && stat.size <= MAX_NOTE_BYTES) title = await fs.readFile(abs, 'utf8').then(notebookTitle).catch(() => '')
     const info = { title: title || fallbackTitle, hash }
     cache?.set(abs, stat.size, stat.mtimeMs, info)

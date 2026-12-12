@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { drawingParagraphs, notebookText, notebookTitle, pptxText, pptxTitle } from '../src/main/office-text'
+import { drawingParagraphs, notebookText, notebookTitle, pptxText } from '../src/main/office-text'
 
 /** A small presentation: two slides (listed in reverse order of their file names), notes on one. */
 export async function samplePptx(): Promise<Buffer> {
@@ -24,9 +24,6 @@ describe('PowerPoint', () => {
     expect(text.indexOf('Cơ sở dữ liệu')).toBeLessThan(text.indexOf('Sharding'))
     expect(text).toContain('Bảng & khoá')
     expect(text).toContain('Nhớ giải thích hot key')
-  })
-  it('title: the first slide title when the file has none', async () => {
-    expect(await pptxTitle(await samplePptx())).toBe('Cơ sở dữ liệu')
   })
   it('paragraphs keep line breaks and entities', () => {
     expect(drawingParagraphs('<a:p><a:r><a:t>A &lt;b&gt;</a:t></a:r><a:br/><a:r><a:t>C</a:t></a:r></a:p><a:p></a:p>')).toEqual(['A <b>\nC'])

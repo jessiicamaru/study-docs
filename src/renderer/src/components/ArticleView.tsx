@@ -10,6 +10,7 @@
 //    stays in there and can't restyle the app (review: Word layout).
 //  - "Xem đơn giản": mammoth keeps only the text and its structure, as a reading page.
 // If docx-preview can't draw a file, the simple view is used instead.
+// PowerPoint has the same choice: the slides as designed (slide-layout.ts) or only their text.
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
@@ -32,7 +33,7 @@ interface Props extends ReaderCallbacks {
 }
 
 type WordView = 'layout' | 'simple'
-type Content = { mode: 'html'; html: string; note?: string } | { mode: 'layout'; bytes: Uint8Array }
+type Content = { mode: 'html'; html: string; note?: string; urls?: string[] } | { mode: 'layout'; bytes: Uint8Array }
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const arrayBufferOf = (bytes: Uint8Array): ArrayBuffer => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
@@ -52,6 +53,9 @@ body { overflow-y: hidden; overflow-x: auto; }
 ::selection { background: rgba(0, 90, 255, .28); }
 </style></head><body><div id="sd-styles"></div><div id="sd-body"></div></body></html>`
 
+/** DOMPurify's own rule, plus blob: for the pictures of a slide. */
+const URIS = /^(?:(?:https?|mailto|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
+
 /** What to show for the document. */
 async function load(doc: DocEntry, view: WordView): Promise<Content> {
   const bytes = await window.api.readBinary(doc.path)
@@ -65,6 +69,11 @@ async function load(doc: DocEntry, view: WordView): Promise<Content> {
     }
   }
   if (doc.kind === 'slides') {
+    if (view === 'layout') {
+      const { pptxLayout } = await import('../lib/slide-layout')
+      const { html, urls } = await pptxLayout(bytes)
+      return { mode: 'html', urls, html: DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true }, ALLOWED_URI_REGEXP: URIS }) }
+    }
     const { pptxToHtml } = await import('../lib/slides')
     return { mode: 'html', html: DOMPurify.sanitize(await pptxToHtml(bytes), { USE_PROFILES: { html: true } }) }
   }
@@ -131,20 +140,34 @@ const ArticleView = forwardRef<ReaderHandle, Props>(function ArticleView(props, 
   const headings = useRef<HTMLElement[]>([])
   const annotations = useRef<Annotation[]>([])
   const [content, setContent] = useState<Content | null>(null)
-  const [wordView, setWordView] = useState<WordView>(() => loadLocal<WordView>('word-view', 'layout'))
+  const viewKey = doc.kind === 'slides' ? 'slides-view' : 'word-view'
+  const [wordView, setWordView] = useState<WordView>(() => loadLocal<WordView>(viewKey, 'layout'))
   /** docx-preview couldn't draw this file: the simple view is shown instead. */
   const [layoutFailed, setLayoutFailed] = useState(false)
   const view: WordView = layoutFailed ? 'simple' : wordView
 
   useEffect(() => {
     let alive = true
+    let urls: string[] = []
+    const free = (): void => urls.forEach((u) => URL.revokeObjectURL(u))
     setContent(null)
     setFrameDoc(null)
     load(doc, view)
-      .then((c) => alive && setContent(c))
-      .catch((err) => alive && cb.current.onError(err))
+      .then((c) => {
+        urls = (c.mode === 'html' && c.urls) || []
+        if (alive) setContent(c)
+        else free()
+      })
+      .catch((err) => {
+        if (!alive) return
+        if (doc.kind === 'slides' && view === 'layout') {
+          console.warn('Slide layout failed, using the simple view', err)
+          setLayoutFailed(true)
+        } else cb.current.onError(err)
+      })
     return () => {
       alive = false
+      free()
     }
   }, [doc.path, doc.mtime, doc.kind, view])
   useEffect(() => setLayoutFailed(false), [doc.path, doc.mtime])
@@ -217,7 +240,7 @@ const ArticleView = forwardRef<ReaderHandle, Props>(function ArticleView(props, 
         const n = /docx_heading(\d)/.exec(h.className)?.[1]
         return n ? Math.min(Number(n), 3) : 1
       }
-      cb.current.onOutline(headings.current.map((h) => ({ level: levelOf(h), text: (h.textContent ?? '').trim() })))
+      cb.current.onOutline(headings.current.map((h) => ({ level: levelOf(h), text: h.dataset.title ?? (h.textContent ?? '').trim() })))
       cb.current.onReady()
       reportScroll()
       drawAnnotations()
@@ -333,7 +356,7 @@ const ArticleView = forwardRef<ReaderHandle, Props>(function ArticleView(props, 
   }))
 
   const chooseView = (next: WordView): void => {
-    saveLocal('word-view', next)
+    saveLocal(viewKey, next)
     setLayoutFailed(false)
     setWordView(next)
   }
@@ -363,6 +386,22 @@ const ArticleView = forwardRef<ReaderHandle, Props>(function ArticleView(props, 
           </button>
         </div>
       )}
+      {doc.kind === 'slides' && (
+        <div className="article-note docx-note">
+          <div className="segmented plain" role="group" aria-label={t('Cách hiện file PowerPoint')}>
+            <button className={view === 'layout' ? 'active' : ''} onClick={() => chooseView('layout')}>
+              {t('Bố cục slide')}
+            </button>
+            <button className={view === 'simple' ? 'active' : ''} onClick={() => chooseView('simple')}>
+              {t('Chỉ chữ')}
+            </button>
+          </div>
+          <span>{layoutFailed ? t('Không dựng được bố cục của file này, đang hiện bản đơn giản.') : ''}</span>
+          <button className="btn small" onClick={() => window.api.openPath(doc.path).catch(cb.current.onError)}>
+            {t('Mở bằng PowerPoint')}
+          </button>
+        </div>
+      )}
       {content?.mode === 'layout' ? (
         <iframe
           key="layout"
@@ -377,7 +416,7 @@ const ArticleView = forwardRef<ReaderHandle, Props>(function ArticleView(props, 
         <article
           key="html"
           ref={(node) => void (articleRef.current = node)}
-          className={`markdown article-${doc.kind}`}
+          className={`markdown article-${doc.kind}${doc.kind === 'slides' && view === 'layout' ? ' slides-layout' : ''}`}
           dangerouslySetInnerHTML={{ __html: content?.mode === 'html' ? content.html : '' }}
         />
       )}

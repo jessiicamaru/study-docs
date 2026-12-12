@@ -991,6 +991,24 @@ dialog::backdrop { backdrop-filter: blur(3px); }
 .article-slides h2[data-slide]::before { content: attr(data-slide); flex: none; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 7px; }
 .article-slides li.lvl-1 { margin-left: 1.4em; } .article-slides li.lvl-2 { margin-left: 2.8em; } .article-slides li.lvl-3, .article-slides li.lvl-4 { margin-left: 4.2em; }
 .article-slides figure { margin: .8em 0; } .article-slides figure img { max-width: 100%; max-height: 420px; border-radius: 6px; }
+/* The slides as designed (lib/slide-layout.ts): lengths are in cqw, a share of the slide's width. */
+.markdown.slides-layout { max-width: 1180px; padding-top: 20px; }
+.slides-layout .slide { border: none; padding: 0; margin: 0 0 26px; background: none; box-shadow: none; }
+.slides-layout .slide h2 { margin: 0 0 6px; padding: 0; border: none; font-size: 12px; scroll-margin-top: 64px; }
+.slide-stage { container-type: inline-size; position: relative; width: 100%; overflow: hidden; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); color-scheme: light; }
+.slide-stage .s-page, .slide-stage .s-under, .slide-stage .s-bg { position: absolute; inset: 0; }
+.slide-stage .s-under { user-select: none; pointer-events: none; }
+.slide-stage .s-box { position: absolute; pointer-events: none; }
+.slide-stage svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; overflow: visible; }
+.slide-stage .s-bg svg { overflow: hidden; }
+.slide-stage .s-area { position: absolute; }
+.slide-stage .s-text { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; }
+.slide-stage .s-text > div { flex: none; pointer-events: auto; }
+.slide-stage p { white-space: pre-wrap; overflow-wrap: break-word; tab-size: 4; }
+.slide-stage p[data-bullet]::before { content: attr(data-bullet); display: inline-block; min-width: var(--bu-width); text-indent: 0; font-size: var(--bu-size); color: var(--bu-color); line-height: 1; }
+.slide-stage a { border: none; }
+.slide-stage .s-label { position: absolute; white-space: nowrap; line-height: 1.2; pointer-events: auto; }
+.markdown .slide-stage table { position: absolute; left: 0; top: 0; table-layout: fixed; border-collapse: collapse; margin: 0; font-size: inherit; pointer-events: auto; }
 .article-slides .slide-empty { color: var(--ink-faint); font-style: italic; }
 .article-slides .slide-notes { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--accent-soft); background: color-mix(in srgb, var(--accent) 5%, transparent); border-radius: 0 8px 8px 0; font-size: .92em; }
 .article-slides .slide-notes-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-faint); margin-bottom: 2px; }
