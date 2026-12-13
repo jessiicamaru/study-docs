@@ -4,6 +4,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { html } from '@codemirror/lang-html'
 import { markdown } from '@codemirror/lang-markdown'
+import { listKeymap, markdownPaste } from '../lib/md-lists'
 import { oneDark } from '@codemirror/theme-one-dark'
 import type { DocEntry } from '../../../shared/types'
 import { detectEol, fromLf, toLf, type Eol } from '../lib/eol'
@@ -85,6 +86,7 @@ export default function RawEditor({ doc, onClose, onDirty, onDraft, onError }: P
           doc.kind === 'html' ? html() : markdown(),
           // Pasted images go in the file; embedded ones show as a small label instead of base64.
           imageExtensions(() => doc.path, doc.kind === 'html' ? 'html' : 'md', (err) => cb.current.onError(err)),
+          doc.kind === 'html' ? [] : [markdownPaste, listKeymap],
           EditorView.lineWrapping,
           theme.of(darkQuery.matches ? oneDark : []),
           keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => (void saveRef.current(), true) }]),

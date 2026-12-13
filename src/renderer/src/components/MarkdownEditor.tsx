@@ -18,6 +18,7 @@ import { imageMarkup, imageSource } from '../lib/paste-image'
 import { insertLink, livePreview, toggleLinePrefix, wrap } from '../lib/md-live'
 import { richBlocks } from '../lib/md-blocks'
 import { slashMenu } from '../lib/md-slash'
+import { listKeymap, markdownPaste } from '../lib/md-lists'
 import { currentUi } from '../lib/settings'
 
 interface Props {
@@ -116,6 +117,10 @@ export default function MarkdownEditor({ doc, onClose, onDirty, onError }: Props
           richBlocks(() => doc.path),
           slashMenu(() => fileRef.current?.click()),
           imageExtensions(() => doc.path, 'md', (err) => cb.current.onError(err)),
+          // Pasted lists/tables/headings from web pages, Claude, Word, Excel become Markdown;
+          // Tab / Shift+Tab move a list item in or out.
+          markdownPaste,
+          listKeymap,
           search({ top: true }),
           highlightSelectionMatches(),
           keymap.of([
@@ -126,7 +131,7 @@ export default function MarkdownEditor({ doc, onClose, onDirty, onError }: Props
             { key: 'Mod-Shift-x', run: run((v) => wrap(v, '~~')) },
             { key: 'Mod-e', run: run((v) => wrap(v, '`')) },
             { key: 'Mod-k', preventDefault: true, run: run(insertLink) },
-            // Enter continues lists and quotes ("- " on the next line); Tab indents a list item.
+            // Enter continues lists and quotes ("- " on the next line); Tab indents other lines.
             ...markdownKeymap,
             indentWithTab,
             ...searchKeymap,

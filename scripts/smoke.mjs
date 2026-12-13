@@ -144,7 +144,16 @@ const app = await electron.launch({
   // Keep drawing even when the test window is covered by other windows: Windows/Chromium
   // stop painting hidden windows, and screenshots then wait forever (issue #16).
   args: ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', projectRoot],
-  env: { ...process.env, STUDYDOCS_DEBUG: '1', DOCS_LIBRARY: [library, notes].join(path.delimiter), STUDYDOCS_USER_DATA: userData }
+  env: {
+    ...process.env,
+    STUDYDOCS_DEBUG: '1',
+    DOCS_LIBRARY: [library, notes].join(path.delimiter),
+    STUDYDOCS_USER_DATA: userData,
+    // --offscreen: windows open off the screen and never take the focus (scripts/smoke-offscreen.cjs).
+    ...(process.argv.includes('--offscreen')
+      ? { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${path.join(projectRoot, 'scripts', 'smoke-offscreen.cjs')}"`.trim() }
+      : {})
+  }
 })
 const errors = []
 let mainLog = ''
@@ -2439,6 +2448,42 @@ try {
   await page.waitForSelector('.article-code pre.code-file .hljs-keyword')
   check(true, 'a code file opens with its colours once code files are shown')
   await page.evaluate((u) => window.api.setUiSettings({ ...u, showCode: false }), uiCode)
+
+  step('53. Pasting into a Markdown note: nested lists and tables stay as they were; Tab moves a list item in')
+  await menuOn('.root-row:has-text("library") .row.folder.root', 'Bài mới…')
+  await nameDialog(['Dán thử'], 'md')
+  await docPathIs('Dán thử.md')
+  await page.waitForSelector('.md-editor .cm-content')
+  await page.waitForFunction(() => document.querySelector('.md-editor .cm-content').textContent.includes('Dán thử'))
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  const pasteHtml = (html, text) =>
+    page.evaluate(
+      ([h, t]) => {
+        const dt = new DataTransfer()
+        dt.setData('text/html', h)
+        dt.setData('text/plain', t)
+        document.querySelector('.md-editor .cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      },
+      [html, text]
+    )
+  await pasteHtml('<ol><li>Chọn chỉ mục:<ul><li>câu có dấu</li><li>câu không dấu</li></ul></li><li>Tách từ</li></ol>', 'Chọn chỉ mục:\ncâu có dấu\ncâu không dấu\nTách từ')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Gộp')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await pasteHtml('', 'Tên\tĐiểm\nAn\t9\n')
+  await page.keyboard.press('Control+S')
+  await page.waitForFunction(() => !document.querySelector('.md-toolbar .dirty-dot'))
+  const pastedMd = read('Dán thử.md')
+  check(
+    pastedMd.includes('1. Chọn chỉ mục:\n   - câu có dấu\n   - câu không dấu\n2. Tách từ\n   1. Gộp') && pastedMd.includes('| Tên | Điểm |\n| --- | --- |\n| An | 9 |'),
+    `pasted list keeps its sub-items, Tab nests "Gộp" under item 2, cells become a table (${JSON.stringify(pastedMd)})`
+  )
 
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
