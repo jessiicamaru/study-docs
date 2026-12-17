@@ -431,13 +431,19 @@ export function NotesPanel({
 }) {
   // Search the highlights: the quoted text and the note, ignoring case and Vietnamese accents.
   const [query, setQuery] = useState('')
+  // Colours picked in the filter (none picked: every colour). Several can be picked at once.
+  const [colors, setColors] = useState<HighlightColor[]>([])
   const words = foldAccents(query.trim()).split(/\s+/).filter(Boolean)
-  const shown = words.length
-    ? annotations.filter((a) => {
-        const hay = foldAccents(a.quote + ' ' + a.note)
-        return words.every((w) => hay.includes(w))
-      })
-    : annotations
+  const used = HIGHLIGHT_COLORS.map((c) => ({ ...c, count: annotations.filter((a) => a.color === c.id).length })).filter((c) => c.count > 0)
+  const picked = colors.filter((c) => used.some((u) => u.id === c))
+  const filtering = words.length > 0 || picked.length > 0
+  const shown = annotations.filter((a) => {
+    if (picked.length && !picked.includes(a.color)) return false
+    if (!words.length) return true
+    const hay = foldAccents(a.quote + ' ' + a.note)
+    return words.every((w) => hay.includes(w))
+  })
+  const toggle = (c: HighlightColor): void => setColors((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]))
   return (
     <>
       <DocNoteCard key={docNote} text={docNote} onSave={onSaveDocNote} />
@@ -452,10 +458,31 @@ export function NotesPanel({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && query && (e.stopPropagation(), setQuery(''))}
           />
-          {words.length > 0 && <span className="note-search-count">{shown.length}/{annotations.length}</span>}
+          {filtering && <span className="note-search-count">{shown.length}/{annotations.length}</span>}
         </div>
       )}
-      {words.length > 0 && !shown.length && <div className="empty">{t('Không có ghi chú nào khớp.')}</div>}
+      {used.length > 1 && (
+        <div className="note-colors" role="group" aria-label={t('Lọc theo màu')}>
+          {used.map((c) => (
+            <button
+              key={c.id}
+              className={`note-color ${picked.includes(c.id) ? 'active' : ''}`}
+              aria-pressed={picked.includes(c.id)}
+              title={t('Chỉ hiện màu {0}', { 0: t(c.label).toLowerCase() })}
+              onClick={() => toggle(c.id)}
+            >
+              <span className="note-color-dot" style={{ background: c.css }} />
+              {c.count}
+            </button>
+          ))}
+          {picked.length > 0 && (
+            <button className="note-color note-color-all" onClick={() => setColors([])}>
+              {t('Tất cả màu')}
+            </button>
+          )}
+        </div>
+      )}
+      {filtering && !shown.length && <div className="empty">{t('Không có ghi chú nào khớp.')}</div>}
       {shown.map((a) => (
         <div key={a.id} className={`note-card ${missing.includes(a.id) ? 'missing' : ''}`} style={{ borderLeftColor: colorCss(a.color) }}>
           <button className="note-card-quote" onClick={() => onGoto(a)} title={t('Đi tới đoạn này')}>

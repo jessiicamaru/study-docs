@@ -712,6 +712,22 @@ try {
   await page.fill('.note-search input', '')
   await page.waitForFunction(() => document.querySelectorAll('.note-card').length === 2)
   check(true, 'clearing the search shows every note again')
+  // Filtering the notes by colour: the note made green, then only green notes shown.
+  await page.click('.note-card:has(.note-card-text) .note-card-edit')
+  await page.waitForSelector('.note-popover textarea')
+  await page.click('.note-popover .hl-swatch[title="Xanh lá"]')
+  await page.click('.note-popover .btn.primary')
+  await page.waitForSelector('.note-colors .note-color')
+  check((await page.locator('.note-colors .note-color').count()) === 2, 'with two colours used, the notes panel offers a filter for each')
+  await page.click('.note-colors .note-color[title="Chỉ hiện màu xanh lá"]')
+  await page.waitForFunction(() => document.querySelectorAll('.note-card').length === 1)
+  check(
+    (await page.textContent('.note-card .note-card-text')).startsWith('Nhớ:') && (await page.textContent('.note-search-count')) === '1/2',
+    'picking a colour keeps only the notes of that colour'
+  )
+  await page.click('.note-colors .note-color-all')
+  await page.waitForFunction(() => document.querySelectorAll('.note-card').length === 2)
+  check(true, '"All colours" shows every note again')
 
   // 18b. A highlight is found again after the document is edited elsewhere.
   step('18b. Highlight survives an edit')
