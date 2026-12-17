@@ -26,10 +26,25 @@ export function drawingParagraphs(xml: string): string[] {
   return out
 }
 
+/**
+ * The parts of a zip these helpers read. The app's pages pass a JSZip (the file is already in
+ * memory); search passes openZip (zip.ts), which reads only these parts from the disk, so a
+ * presentation with a 500 MB video in it is not loaded whole.
+ */
+export interface ZipParts {
+  names(): string[]
+  text(name: string): Promise<string | null>
+}
+
+const partsOf = (zip: JSZip | ZipParts): ZipParts =>
+  zip instanceof JSZip ? { names: () => Object.keys(zip.files), text: async (n) => (await zip.file(n)?.async('string')) ?? null } : zip
+
 /** The slide files of a presentation, in the order they are shown. */
-export async function slideFiles(zip: JSZip): Promise<string[]> {
-  const pres = await zip.file('ppt/presentation.xml')?.async('string')
-  const rels = await zip.file('ppt/_rels/presentation.xml.rels')?.async('string')
+export async function slideFiles(source: JSZip | ZipParts): Promise<string[]> {
+  const zip = partsOf(source)
+  const names = new Set(zip.names())
+  const pres = await zip.text('ppt/presentation.xml')
+  const rels = await zip.text('ppt/_rels/presentation.xml.rels')
   if (pres && rels) {
     const targets = new Map<string, string>()
     for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
@@ -41,32 +56,33 @@ export async function slideFiles(zip: JSZip): Promise<string[]> {
       .map((m) => targets.get(m[1]))
       .filter((x): x is string => !!x)
       .map((t) => `ppt/${t}`)
-      .filter((f) => zip.file(f))
+      .filter((f) => names.has(f))
     if (ordered.length) return ordered
   }
   // No usable order: slide1, slide2, ... by number.
-  return Object.keys(zip.files)
+  return [...names]
     .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
     .sort((a, b) => Number(/(\d+)\.xml$/.exec(a)![1]) - Number(/(\d+)\.xml$/.exec(b)![1]))
 }
 
 /** The notes page of a slide, if it has one. */
-export async function notesOf(zip: JSZip, slide: string): Promise<string | null> {
+export async function notesOf(source: JSZip | ZipParts, slide: string): Promise<string | null> {
+  const zip = partsOf(source)
   const relsFile = slide.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels')
-  const rels = await zip.file(relsFile)?.async('string')
+  const rels = await zip.text(relsFile)
   const target = rels && /Target="\.\.\/notesSlides\/([^"]+)"/.exec(rels)?.[1]
-  return target ? ((await zip.file(`ppt/notesSlides/${target}`)?.async('string')) ?? null) : null
+  return target ? await zip.text(`ppt/notesSlides/${target}`) : null
 }
 
 const MAX_TEXT = 3 * 1024 * 1024
 
-/** Text of every slide and its notes, for search. */
-export async function pptxText(bytes: Uint8Array | Buffer): Promise<string> {
-  const zip = await JSZip.loadAsync(bytes)
+/** Text of every slide and its notes, for search (from the bytes, or from the parts of a zip on disk). */
+export async function pptxText(source: Uint8Array | Buffer | ZipParts): Promise<string> {
+  const zip = source instanceof Uint8Array ? partsOf(await JSZip.loadAsync(source)) : source
   const parts: string[] = []
   let size = 0
   for (const slide of await slideFiles(zip)) {
-    const xml = (await zip.file(slide)?.async('string')) ?? ''
+    const xml = (await zip.text(slide)) ?? ''
     const notes = await notesOf(zip, slide)
     const text = [...drawingParagraphs(xml), ...(notes ? drawingParagraphs(notes) : [])].join('\n')
     parts.push(text)

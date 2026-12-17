@@ -2429,7 +2429,7 @@ try {
   deck.file('ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/><Relationship Id="rId3" Target="slides/slide2.xml"/></Relationships>')
   deck.file('ppt/slides/slide1.xml', `<p:sld ${pns}><p:cSld><p:spTree>${pshape('ctrTitle', ['Bài giảng mạng'])}${pshape('subTitle', ['Tuần 2'])}</p:spTree></p:cSld></p:sld>`)
   deck.file('ppt/slides/slide2.xml', `<p:sld ${pns}><p:cSld><p:spTree>${pshape('title', ['Mô hình OSI'])}${pshape(null, ['Tầng vật lý', 'Tầng liên kết'])}</p:spTree></p:cSld></p:sld>`)
-  writeFileSync(file('Thực hành.ipynb'), JSON.stringify({ metadata: { kernelspec: { language: 'python' } }, cells: [{ cell_type: 'markdown', source: '# Thực hành Python' }, { cell_type: 'code', execution_count: 1, source: 'print(1 + 1)', outputs: [{ output_type: 'stream', name: 'stdout', text: '2\n' }] }] }))
+  writeFileSync(file('Thực hành.ipynb'), JSON.stringify({ metadata: { kernelspec: { language: 'python' } }, cells: [{ cell_type: 'markdown', source: '# Thực hành Python' }, { cell_type: 'code', execution_count: 1, source: 'print(1 + 1)', outputs: [{ output_type: 'stream', name: 'stdout', text: '2\n' }] }, { cell_type: 'code', execution_count: 2, source: 'df', outputs: [{ output_type: 'execute_result', execution_count: 2, data: { 'text/html': '<style>body, .sidebar { background: rgb(255, 0, 0) !important; }</style><table class="dataframe"><tr><th>a</th></tr><tr><td>1</td></tr></table>', 'text/plain': 'a 1' } }] }] }))
   writeFileSync(file('backend/hash_ring.py'), 'def node_for(key):\n    return hash(key) % 3\n')
   deck.file('docProps/core.xml', '<x xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>MẪU-CŨ</dc:title></x>')
   writeFileSync(file('Slide tuần 2.pptx'), await deck.generateAsync({ type: 'nodebuffer' }))
@@ -2454,6 +2454,12 @@ try {
   await openDoc('Thực hành Python')
   await page.waitForSelector('.article-notebook .nb-code')
   check((await page.textContent('.article-notebook pre.nb-out')).trim() === '2' && (await page.locator('.article-notebook .nb-code .hljs-built_in, .article-notebook .nb-code .hljs-number').count()) > 0, 'a notebook shows its cells, coloured code and saved outputs')
+  check(
+    (await page.locator('.article-notebook table.dataframe td').count()) === 1 &&
+      (await page.locator('.article-notebook style').count()) === 0 &&
+      (await page.evaluate(() => getComputedStyle(document.querySelector('.sidebar')).backgroundColor)) !== 'rgb(255, 0, 0)',
+    'an HTML output (a pandas table) shows, but its <style> is dropped and cannot restyle the app'
+  )
   check((await page.locator('.doc-list .row.doc >> text=hash_ring').count()) === 0, 'code files are not listed until turned on in Settings')
   const uiCode = await page.evaluate(() => window.api.getUiSettings())
   await page.evaluate((u) => window.api.setUiSettings({ ...u, showCode: true }), uiCode)

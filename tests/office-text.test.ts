@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { drawingParagraphs, notebookText, notebookTitle, pptxText } from '../src/main/office-text'
+import { openZip } from '../src/main/zip'
 
 /** A small presentation: two slides (listed in reverse order of their file names), notes on one. */
 export async function samplePptx(): Promise<Buffer> {
@@ -24,6 +28,32 @@ describe('PowerPoint', () => {
     expect(text.indexOf('Cơ sở dữ liệu')).toBeLessThan(text.indexOf('Sharding'))
     expect(text).toContain('Bảng & khoá')
     expect(text).toContain('Nhớ giải thích hot key')
+  })
+  it('search reads only the slide parts from the file on disk (not a big video next to them)', async () => {
+    const zip = await JSZip.loadAsync(await samplePptx())
+    zip.file('ppt/media/media1.mp4', Buffer.alloc(5 * 1024 * 1024, 7), { compression: 'DEFLATE' })
+    const dir = mkdtempSync(path.join(tmpdir(), 'sd-pptx-'))
+    try {
+      const file = path.join(dir, 'video.pptx')
+      writeFileSync(file, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }))
+      const reader = await openZip(file)
+      const read: string[] = []
+      try {
+        const text = await pptxText({
+          names: () => reader.names(),
+          text: async (n) => {
+            read.push(n)
+            return (await reader.read(n))?.toString('utf8') ?? null
+          }
+        })
+        expect(text).toContain('Nhớ giải thích hot key')
+        expect(read.some((n) => n.includes('media'))).toBe(false)
+      } finally {
+        await reader.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
   it('paragraphs keep line breaks and entities', () => {
     expect(drawingParagraphs('<a:p><a:r><a:t>A &lt;b&gt;</a:t></a:r><a:br/><a:r><a:t>C</a:t></a:r></a:p><a:p></a:p>')).toEqual(['A <b>\nC'])

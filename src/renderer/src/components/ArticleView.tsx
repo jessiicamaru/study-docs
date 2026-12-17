@@ -85,7 +85,9 @@ async function load(doc: DocEntry, view: WordView): Promise<Content> {
     } catch {
       throw new Error(t('File này không phải notebook Jupyter hợp lệ.'))
     }
-    return { mode: 'html', html: DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true } }) }
+    // No <style> from outputs: the notebook is drawn in the app's own page, and a style in a
+    // downloaded notebook would restyle the whole app (pandas tables lose a little formatting).
+    return { mode: 'html', html: DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, FORBID_TAGS: ['style'] }) }
   }
   if (doc.kind === 'code') {
     const { highlightCode } = await import('../lib/notebook')

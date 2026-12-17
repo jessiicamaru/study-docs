@@ -219,7 +219,7 @@ export async function extractText(abs: string, kind: DocKind): Promise<string> {
   if (kind === 'mobi') return (await import('./mobi-text')).mobiText(abs, MAX_BOOK_TEXT)
   if (kind === 'docx') return docxText(abs)
   if (kind === 'image') return ''
-  if (kind === 'slides') return pptxText(await fs.readFile(abs)).catch(() => '')
+  if (kind === 'slides') return slidesText(abs).catch(() => '')
   if (kind === 'notebook') {
     if ((await fs.stat(abs)).size > MAX_NOTE_BYTES) return ''
     try {
@@ -251,6 +251,18 @@ export async function extractText(abs: string, kind: DocKind): Promise<string> {
   if (stat.size > maxRead(kind)) return ''
   const source = await fs.readFile(abs, 'utf8')
   return kind === 'html' ? extractHtml(source).text : extractMarkdown(source).text
+}
+
+// ---------- PowerPoint (.pptx) ----------
+
+/** Text of the slides and their notes: only those parts are read, not the pictures and videos. */
+async function slidesText(abs: string): Promise<string> {
+  const zip = await openZip(abs)
+  try {
+    return await pptxText({ names: () => zip.names(), text: async (n) => (await zip.read(n))?.toString('utf8') ?? null })
+  } finally {
+    await zip.close()
+  }
 }
 
 // ---------- Word (.docx) ----------
