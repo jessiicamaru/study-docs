@@ -2501,6 +2501,42 @@ try {
     `pasted list keeps its sub-items, Tab nests "Gộp" under item 2, cells become a table (${JSON.stringify(pastedMd)})`
   )
 
+  step('54. All notes: every highlight of the workspace on one page, filtered by colour / words; a quote opens its document there')
+  await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
+  await page.waitForSelector('.all-notes .all-note')
+  const allNotes = await page.evaluate(() => ({
+    cards: document.querySelectorAll('.all-notes .all-note').length,
+    docs: document.querySelectorAll('.all-notes .all-notes-doc').length
+  }))
+  await page.screenshot({ path: shot('54-all-notes') })
+  check(allNotes.cards >= 3 && allNotes.docs >= 2, `notes of several documents on one page (${JSON.stringify(allNotes)})`)
+  await page.click('.all-notes .note-color[title="Chỉ hiện màu xanh lá"]')
+  await page.waitForFunction((n) => document.querySelectorAll('.all-notes .all-note').length < n, allNotes.cards)
+  const greens = await page.evaluate(() =>
+    [...document.querySelectorAll('.all-notes .all-note')].map((c) => ({ color: c.style.borderLeftColor, note: c.querySelector('.note-card-text')?.textContent ?? '' }))
+  )
+  check(
+    greens.every((g) => g.color === 'rgb(74, 222, 128)') && greens.some((g) => g.note.startsWith('Nhớ:')),
+    `picking green keeps only green highlights (${greens.length} of ${allNotes.cards})`
+  )
+  await page.click('.all-notes .note-color-all')
+  await page.fill('.all-notes-search input', 'don dep')
+  await page.waitForFunction(() => {
+    const cards = [...document.querySelectorAll('.all-notes .all-note')]
+    return cards.length > 0 && cards.every((c) => /dọn dẹp/i.test(c.textContent))
+  })
+  check(true, 'searching without accents finds the note')
+  await page.click('.all-notes .all-note .note-card-quote')
+  await docPathIs(REACT)
+  await page.waitForSelector('.markdown mark[data-sd-ann]')
+  check(true, 'clicking a quote opens its document')
+  await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
+  await page.waitForSelector('.all-notes .all-note')
+  check((await page.inputValue('.all-notes-search input')) === 'don dep', 'the filters are kept when coming back')
+  await page.click('.all-notes .btn:has-text("Bỏ lọc")')
+  await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
+  await page.waitForSelector('.all-notes', { state: 'detached' })
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

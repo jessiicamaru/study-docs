@@ -15,6 +15,7 @@ import DocTabs from './components/DocTabs'
 import { PanelIcon, SearchIcon } from './components/Sidebar'
 import { requestWriting } from './lib/write-request'
 import CalendarView, { type CalendarFocus } from './components/CalendarView'
+import AllNotesView from './components/AllNotesView'
 import type { CalDocRef } from '../../shared/calendar'
 
 export type StatusFilter = StudyStatus | 'all'
@@ -23,6 +24,15 @@ export type StatusFilter = StudyStatus | 'all'
 const NO_NOTES: Annotation[] = []
 
 /** Where to scroll inside the open document. `n` changes on every jump so the same #hash can be reused. */
+type View = 'docs' | 'calendar' | 'notes'
+
+/** A highlight to show in the document that has just been opened (n: asked again). */
+export interface AnnotationTarget {
+  path: string
+  id: string
+  n: number
+}
+
 export interface ScrollTarget {
   hash: string
   n: number
@@ -117,11 +127,14 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined)
   const [recentOpen, setRecentOpen] = useState(false)
-  // The main area shows documents or the calendar.
-  const [view, setView] = useState<'docs' | 'calendar'>(() => loadLocal<'docs' | 'calendar'>('view', 'docs'))
+  // The main area shows documents, the calendar or every note of the workspace.
+  const [view, setView] = useState<View>(() => loadLocal<View>('view', 'docs'))
+  // Opened from "All notes": the highlight to show once the document is drawn.
+  const [annotationTarget, setAnnotationTarget] = useState<AnnotationTarget | null>(null)
+  const annotationAsks = useRef(0)
   const [calendarFocus, setCalendarFocus] = useState<CalendarFocus | null>(null)
   const [nameDialog, setNameDialog] = useState<NameDialogOptions | null>(null)
-  const changeView = (next: 'docs' | 'calendar'): void => {
+  const changeView = (next: View): void => {
     setView(next)
     // A class shown from a document is not shown again the next time the calendar opens.
     if (next === 'docs') setCalendarFocus(null)
@@ -278,6 +291,7 @@ export default function App() {
         if (!yes) return false
         setDirty(false)
       }
+      setAnnotationTarget(null)
       if (!fromHistory) {
         const h = history.current
         const cur = h.entries[h.index]
@@ -670,12 +684,12 @@ export default function App() {
   const newNoteRef = useRef(newNoteHere)
   newNoteRef.current = newNoteHere
 
-  /** Shows the calendar; a document with unsaved edits asks first (it is closed). */
-  const showCalendar = useCallback(
-    async (focus?: Omit<CalendarFocus, 'n'>) => {
+  /** Shows the calendar or "All notes"; a document with unsaved edits asks first (it is closed). */
+  const showPage = useCallback(
+    async (page: 'calendar' | 'notes', focus?: Omit<CalendarFocus, 'n'>) => {
       if (dirtyRef.current) {
         const yes = await confirmDialog({
-          message: t('Bài đang mở có thay đổi chưa lưu. Mở lịch và bỏ các thay đổi đó?'),
+          message: page === 'calendar' ? t('Bài đang mở có thay đổi chưa lưu. Mở lịch và bỏ các thay đổi đó?') : t('Bài đang mở có thay đổi chưa lưu. Mở trang ghi chú và bỏ các thay đổi đó?'),
           ok: t('Bỏ thay đổi'),
           cancel: t('Ở lại'),
           danger: true
@@ -684,11 +698,18 @@ export default function App() {
         setDirty(false)
       }
       if (focus) setCalendarFocus((f) => ({ ...focus, n: (f?.n ?? 0) + 1 }))
-      changeView('calendar')
+      changeView(page)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setDirty]
   )
+  const showCalendar = useCallback((focus?: Omit<CalendarFocus, 'n'>) => showPage('calendar', focus), [showPage])
+  /** From "All notes": opens the document and shows that highlight. */
+  const openAnnotation = async (path: string, id: string): Promise<void> => {
+    if (!(await openDoc(path))) return
+    annotationAsks.current += 1
+    setAnnotationTarget({ path, id, n: annotationAsks.current })
+  }
   const warnings = (lib?.warnings ?? []).filter((w) => !dismissed.includes(w))
 
   return (
@@ -728,6 +749,8 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         calendarOpen={view === 'calendar'}
         onToggleCalendar={() => (view === 'calendar' ? changeView('docs') : void showCalendar())}
+        notesOpen={view === 'notes'}
+        onToggleNotes={() => (view === 'notes' ? changeView('docs') : void showPage('notes'))}
         onOpenFiles={openFiles}
         onRemoveLoose={(p) => void removeLoose(p)}
         files={files}
@@ -776,6 +799,8 @@ export default function App() {
         )}
         {view === 'calendar' ? (
           <CalendarView docs={docs} roots={lib?.roots ?? []} focus={calendarFocus} onOpenDoc={(id) => void openDoc(id)} onError={notify} onInfo={inform} />
+        ) : view === 'notes' ? (
+          <AllNotesView docs={docs} notes={lib?.notes ?? {}} onOpen={(path, id) => void openAnnotation(path, id)} />
         ) : current ? (
           <DocView
             key={current.path}
@@ -784,6 +809,7 @@ export default function App() {
             allDocs={docs}
             allTags={allTags}
             scrollTarget={scrollTarget}
+            annotationTarget={annotationTarget?.path === current.path ? annotationTarget : null}
             onUpdateMeta={(patch) => updateMeta(current.path, patch)}
             onOpenDoc={openDoc}
             onError={notify}

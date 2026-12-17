@@ -49,6 +49,9 @@ interface Props {
   /** The calendar is shown instead of a document. */
   calendarOpen: boolean
   onToggleCalendar: () => void
+  /** "All notes" is shown instead of a document. */
+  notesOpen: boolean
+  onToggleNotes: () => void
   onAddFolders: () => void
   onRemoveFolder: (key: string) => void
   sort: 'name' | 'modified'
@@ -130,6 +133,9 @@ export default function Sidebar(props: Props) {
         </button>
         <button className={`icon-btn ${props.calendarOpen ? 'active' : ''}`} title={t('Lịch học')} aria-pressed={props.calendarOpen} onClick={props.onToggleCalendar}>
           <CalendarIcon />
+        </button>
+        <button className={`icon-btn ${props.notesOpen ? 'active' : ''}`} title={t('Tất cả ghi chú')} aria-pressed={props.notesOpen} onClick={props.onToggleNotes}>
+          <NotesIcon />
         </button>
         <button className="icon-btn" title={t('Cài đặt')} onClick={props.onOpenSettings}>
           <GearIcon />
@@ -687,6 +693,15 @@ function ClockIcon() {
     <svg {...iconProps}>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 7.5V12l3 2" />
+    </svg>
+  )
+}
+
+function NotesIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M6 3.5h9l3.5 3.5v13.5H6z" />
+      <path d="M9 11h7M9 14.5h7M9 18h4" />
     </svg>
   )
 }

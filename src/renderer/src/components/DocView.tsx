@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Annotation, Bookmark, DocEntry, DocMeta, HighlightColor, Pronunciation, TranslateResult } from '../../../shared/types'
 import { errorMessage, loadLocal, saveLocal, STATUSES } from '../lib/docs'
-import type { ScrollTarget } from '../App'
+import type { AnnotationTarget, ScrollTarget } from '../App'
 import HtmlView from './HtmlView'
 import MarkdownView from './MarkdownView'
 import RawEditor from './RawEditor'
@@ -35,6 +35,8 @@ interface Props {
   /** Every tag of the workspace and how many documents have it (to pick one again). */
   allTags: TagCount[]
   scrollTarget: ScrollTarget
+  /** Opened from "All notes": show this highlight instead of where you stopped reading. */
+  annotationTarget: AnnotationTarget | null
   onUpdateMeta: (patch: Partial<Pick<DocMeta, 'tags' | 'status'>>) => void
   onOpenDoc: (path: string, hash?: string) => void
   onError: (err: unknown) => void
@@ -210,7 +212,25 @@ export default function DocView(props: Props) {
 
   // The document finished rendering: go back to where you stopped reading last time
   // (unless you followed a link to a specific #section).
+  const ready = useRef(false)
+  const pendingAnnotation = useRef<string | null>(null)
+  const showAnnotation = (id: string): void => {
+    // After the highlights of this render are drawn.
+    setTimeout(() => readerRef.current?.gotoAnnotation(id), 60)
+  }
+  useEffect(() => {
+    const id = props.annotationTarget?.id
+    if (!id) return
+    if (ready.current) showAnnotation(id)
+    else pendingAnnotation.current = id
+  }, [props.annotationTarget?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const onReady = useCallback(() => {
+    ready.current = true
+    if (pendingAnnotation.current) {
+      showAnnotation(pendingAnnotation.current)
+      pendingAnnotation.current = null
+      return
+    }
     if (scrollTarget.hash || mode !== 'view') return
     const y = loadLocal<number>(positionKey(doc.path), 0)
     if (y > 0) readerRef.current?.restoreScroll(y)

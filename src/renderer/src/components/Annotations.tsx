@@ -13,7 +13,7 @@ import { confirmDialog } from '../lib/ask'
 import { foldAccents } from '../../../shared/text'
 
 /** A note shown as Markdown. */
-function NoteText({ text, className }: { text: string; className: string }) {
+export function NoteText({ text, className }: { text: string; className: string }) {
   return <div className={`${className} note-md`} dangerouslySetInnerHTML={{ __html: renderNote(text) }} />
 }
 
@@ -23,7 +23,7 @@ export const HIGHLIGHT_COLORS: { id: HighlightColor; label: string; css: string 
   { id: 'blue', label: 'Xanh dương', css: '#60a5fa' },
   { id: 'pink', label: 'Hồng', css: '#f472b6' }
 ]
-const colorCss = (c: HighlightColor): string => HIGHLIGHT_COLORS.find((x) => x.id === c)?.css ?? '#facc15'
+export const colorCss = (c: HighlightColor): string => HIGHLIGHT_COLORS.find((x) => x.id === c)?.css ?? '#facc15'
 
 /** Keeps a floating box inside the window, above (or below) `rect`. */
 function placeNear(rect: ScreenRect, width: number, height: number): { left: number; top: number } {
@@ -461,27 +461,7 @@ export function NotesPanel({
           {filtering && <span className="note-search-count">{shown.length}/{annotations.length}</span>}
         </div>
       )}
-      {used.length > 1 && (
-        <div className="note-colors" role="group" aria-label={t('Lọc theo màu')}>
-          {used.map((c) => (
-            <button
-              key={c.id}
-              className={`note-color ${picked.includes(c.id) ? 'active' : ''}`}
-              aria-pressed={picked.includes(c.id)}
-              title={t('Chỉ hiện màu {0}', { 0: t(c.label).toLowerCase() })}
-              onClick={() => toggle(c.id)}
-            >
-              <span className="note-color-dot" style={{ background: c.css }} />
-              {c.count}
-            </button>
-          ))}
-          {picked.length > 0 && (
-            <button className="note-color note-color-all" onClick={() => setColors([])}>
-              {t('Tất cả màu')}
-            </button>
-          )}
-        </div>
-      )}
+      {used.length > 1 && <ColorFilter used={used} picked={picked} onToggle={toggle} onClear={() => setColors([])} />}
       {filtering && !shown.length && <div className="empty">{t('Không có ghi chú nào khớp.')}</div>}
       {shown.map((a) => (
         <div key={a.id} className={`note-card ${missing.includes(a.id) ? 'missing' : ''}`} style={{ borderLeftColor: colorCss(a.color) }}>
@@ -499,5 +479,40 @@ export function NotesPanel({
         </div>
       ))}
     </>
+  )
+}
+
+/** One button per colour in use (with how many), to show only those colours. Several can be picked. */
+export function ColorFilter({
+  used,
+  picked,
+  onToggle,
+  onClear
+}: {
+  used: { id: HighlightColor; label: string; css: string; count: number }[]
+  picked: HighlightColor[]
+  onToggle: (c: HighlightColor) => void
+  onClear: () => void
+}) {
+  return (
+    <div className="note-colors" role="group" aria-label={t('Lọc theo màu')}>
+      {used.map((c) => (
+        <button
+          key={c.id}
+          className={`note-color ${picked.includes(c.id) ? 'active' : ''}`}
+          aria-pressed={picked.includes(c.id)}
+          title={t('Chỉ hiện màu {0}', { 0: t(c.label).toLowerCase() })}
+          onClick={() => onToggle(c.id)}
+        >
+          <span className="note-color-dot" style={{ background: c.css }} />
+          {c.count}
+        </button>
+      ))}
+      {picked.length > 0 && (
+        <button className="note-color note-color-all" onClick={onClear}>
+          {t('Tất cả màu')}
+        </button>
+      )}
+    </div>
   )
 }
