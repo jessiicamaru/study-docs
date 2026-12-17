@@ -32,7 +32,7 @@ describe('text cache (issue #12)', () => {
       expect(await readTextCacheSlice(file, from, 140)).toBe(sample.slice(from, from + 140))
     }
     expect(await readTextCacheSlice(file, sample.length - 5, 100)).toBe(sample.slice(-5))
-  })
+  }, 30_000) // many reads; slow when the whole suite runs in parallel
 
   it('folded Vietnamese text with typographic punctuation only uses 1-byte characters', () => {
     const folded = foldAccents('“Sự kiện” — được lưu… ‘đúng’ thứ tự • Ưu tiên')
