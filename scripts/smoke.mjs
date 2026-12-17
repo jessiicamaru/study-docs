@@ -2597,6 +2597,75 @@ try {
   await page.click('dialog.settings >> text=Xong')
   await app.evaluate(({ dialog }) => (dialog.showOpenDialog = globalThis.__realOpen2))
 
+  step('56. Pin documents to the top; filter by several tags; export notes to Markdown and Anki')
+  const ids = await page.evaluate(async () => Object.fromEntries((await window.api.getLibrary()).docs.map((d) => [d.rel, d.path])))
+  const reactRow = `.doc-list .row.doc[data-id="${ids[REACT].replace(/"/g, '\\"')}"]`
+  await page.click(reactRow, { button: 'right' })
+  await page.click('.tree-menu >> text=Ghim lên đầu danh sách')
+  await page.waitForSelector('.pinned-group .row.doc')
+  const pinnedTitles = await page.$$eval('.pinned-group .row.doc .row-title', (els) => els.map((e) => e.textContent))
+  check(pinnedTitles.length === 1 && JSON.parse(readFileSync(metaFile, 'utf8')).docs[REACT]?.pinned > 0, `pinning puts the document on top and saves it (${pinnedTitles})`)
+  await page.click('.pinned-group .row.doc')
+  await docPathIs(REACT)
+  await page.click('.doc-header .more .btn')
+  await page.click('.popover.menu >> text=Bỏ ghim')
+  await page.waitForSelector('.pinned-group', { state: 'detached' })
+  check(!JSON.parse(readFileSync(metaFile, 'utf8')).docs[REACT]?.pinned, 'unpinning from the document menu')
+
+  const crlfId = ids[CRLF]
+  const crlfRow = `.doc-list .row.doc[data-id="${crlfId.replace(/"/g, '\\"')}"]`
+  const addTag = async (tag) => {
+    await page.fill('.tag-editor input', tag)
+    await page.press('.tag-editor input', 'Enter')
+    await page.waitForSelector(`.tag-editor [aria-label="Xoá tag ${tag}"]`)
+  }
+  await addTag('ôn-thi')
+  await addTag('khó')
+  await page.click(crlfRow)
+  await docPathIs(CRLF)
+  await addTag('ôn-thi')
+  await page.click('.filters.tags .chip:has-text("#ôn-thi")')
+  await page.click('.filters.tags .chip:has-text("#khó")')
+  await page.waitForSelector('.tag-mode')
+  const shown = async () => page.$$eval('.doc-list .group > .row.doc, .doc-list .group .row.doc', (els) => [...new Set(els.map((e) => e.dataset.id).filter(Boolean))])
+  await page.waitForFunction(() => document.querySelectorAll('.doc-list .row.doc').length === 1)
+  check((await shown()).join() === ids[REACT], 'two tags picked: only the document that has both')
+  await page.click('.tag-mode button:has-text("Có một trong số đó")')
+  await page.waitForFunction(() => document.querySelectorAll('.doc-list .row.doc').length === 2)
+  check((await shown()).sort().join() === [ids[REACT], crlfId].sort().join(), '"any of them": documents with either tag')
+  await page.click('.tag-mode >> text=Bỏ chọn tag')
+  await page.waitForSelector('.tag-mode', { state: 'detached' })
+  await page.click('.tag-editor [aria-label="Xoá tag ôn-thi"]')
+  await page.click(reactRow)
+  await docPathIs(REACT)
+  await page.click('.tag-editor [aria-label="Xoá tag ôn-thi"]')
+  await page.click('.tag-editor [aria-label="Xoá tag khó"]')
+  await page.waitForSelector('.filters.tags .chip:has-text("#khó")', { state: 'detached' })
+
+  const mdOut = path.join(workDir, 'Ghi chú.md')
+  const csvOut = path.join(workDir, 'Anki.csv')
+  await app.evaluate(({ dialog }, files) => {
+    globalThis.__realSave3 = dialog.showSaveDialog
+    dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: o.defaultPath.endsWith('.csv') ? files[1] : files[0] })
+  }, [mdOut, csvOut])
+  await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
+  await page.waitForSelector('.all-notes .all-note')
+  const cardCount = await page.locator('.all-notes .all-note').count()
+  await page.click('.all-notes-head .export-notes .btn')
+  await page.click('.export-notes .popover.menu button >> nth=0')
+  await page.waitForFunction(() => document.body.textContent.includes('Đã xuất'))
+  const mdText = existsSync(mdOut) ? readFileSync(mdOut, 'utf8') : ''
+  check(mdText.startsWith('# Tất cả ghi chú') && (mdText.match(/^> /gm) ?? []).length >= cardCount && mdText.includes('## '), `notes exported to Markdown (${cardCount} highlights)`)
+  await page.click('.all-notes-head .export-notes .btn')
+  await page.click('.export-notes .popover.menu button >> nth=1')
+  await page.waitForFunction(() => document.body.textContent.includes('thẻ vào'))
+  const csvText = existsSync(csvOut) ? readFileSync(csvOut, 'utf8') : ''
+  const cardRows = csvText.split('\n').filter((l) => l.startsWith('"'))
+  check(csvText.startsWith('#separator:Comma') && cardRows.length >= 1 && cardRows.some((r) => r.includes('Nhớ:')), `Anki cards: one per highlight with a note (${cardRows.length})`)
+  await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
+  await page.waitForSelector('.all-notes', { state: 'detached' })
+  await app.evaluate(({ dialog }) => (dialog.showSaveDialog = globalThis.__realSave3))
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

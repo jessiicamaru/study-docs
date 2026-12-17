@@ -3,17 +3,21 @@
 // Clicking a quote opens the document at that highlight. The filters are kept for next time.
 
 import { useMemo, useState } from 'react'
-import type { Annotation, DocEntry, HighlightColor } from '../../../shared/types'
+import type { Annotation, DocEntry, DocMeta, HighlightColor } from '../../../shared/types'
 import { t, getLanguage } from '../../../shared/i18n'
 import { kindLabel, loadLocal, saveLocal } from '../lib/docs'
 import { collectNotes, filterNotes, NO_FILTER, orderNotes, type DateRange, type NotesFilter, type NotesOrder } from '../lib/all-notes'
 import { ColorFilter, HIGHLIGHT_COLORS, NoteText, colorCss } from './Annotations'
+import ExportNotesButton from './ExportNotesButton'
 
 interface Props {
   docs: DocEntry[]
   notes: Record<string, Annotation[]>
+  meta: Record<string, DocMeta>
   /** Opens the document and shows this highlight. */
   onOpen: (path: string, annotationId: string) => void
+  onError: (err: unknown) => void
+  onInfo: (text: string) => void
 }
 
 const RANGES: { id: DateRange; label: string }[] = [
@@ -27,7 +31,7 @@ function when(ts: number): string {
   return new Date(ts).toLocaleDateString(getLanguage() === 'en' ? 'en-GB' : 'vi-VN', { day: 'numeric', month: 'numeric', year: 'numeric' })
 }
 
-export default function AllNotesView({ docs, notes, onOpen }: Props) {
+export default function AllNotesView({ docs, notes, meta, onOpen, onError, onInfo }: Props) {
   const [filter, setFilterState] = useState<NotesFilter>(() => ({ ...NO_FILTER, ...loadLocal<Partial<NotesFilter>>('all-notes:filter', {}) }))
   const [order, setOrderState] = useState<NotesOrder>(() => loadLocal<NotesOrder>('all-notes:order', 'doc'))
   const setFilter = (patch: Partial<NotesFilter>): void =>
@@ -66,6 +70,15 @@ export default function AllNotesView({ docs, notes, onOpen }: Props) {
             ? t('{0}/{1} ghi chú, trong {2} tài liệu', { 0: items.length, 1: all.length, 2: docCount })
             : t('{0} ghi chú, trong {1} tài liệu', { 0: all.length, 1: docCount })}
         </span>
+        {all.length > 0 && (
+          <ExportNotesButton
+            items={items}
+            title={active.doc ? t('Ghi chú - {0}', { 0: items[0]?.doc.title || docsWithNotes.find((d) => d.doc.path === active.doc)?.doc.name || '' }) : t('Tất cả ghi chú')}
+            tagsOf={(p) => meta[p]?.tags ?? []}
+            onError={onError}
+            onInfo={onInfo}
+          />
+        )}
       </div>
 
       {all.length === 0 ? (

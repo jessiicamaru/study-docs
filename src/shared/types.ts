@@ -52,6 +52,8 @@ export interface DocMeta {
   /** Last known content hash and file name, so tags survive a rename or move. */
   hash?: string
   name?: string
+  /** When it was pinned to the top of the list (ms); absent or 0: not pinned. */
+  pinned?: number
 }
 
 /** One search result. Searching runs in a background worker in the main process. */
@@ -320,7 +322,7 @@ export interface DocsApi {
   /** Removes a folder from the workspace. Nothing on disk is deleted. */
   removeFolder(key: string): Promise<LibrarySnapshot>
   readDoc(path: string): Promise<string>
-  updateMeta(path: string, patch: Partial<Pick<DocMeta, 'tags' | 'status'>>): Promise<Record<string, DocMeta>>
+  updateMeta(path: string, patch: Partial<Pick<DocMeta, 'tags' | 'status' | 'pinned'>>): Promise<Record<string, DocMeta>>
   markOpened(path: string): Promise<Record<string, number>>
   /** Opens any file inside the library with its default Windows app. */
   openPath(path: string): Promise<void>
@@ -385,6 +387,8 @@ export interface DocsApi {
   pathForFile(file: File): string
   /** Saves all tags and notes to a file of your choice. Resolves with its path, or null if cancelled. */
   exportData(): Promise<string | null>
+  /** Asks where to save a text file the renderer made (exported notes). Null when cancelled. */
+  saveTextFile(file: { title: string; name: string; ext: 'md' | 'csv'; content: string }): Promise<string | null>
   /** Merges a backup file into the current data. Resolves with how many documents it had, or null if cancelled. */
   importData(): Promise<number | null>
   /** Backing up by itself: its settings and how the last one went. */

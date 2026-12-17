@@ -420,7 +420,8 @@ export function NotesPanel({
   onGoto,
   onEdit,
   docNote,
-  onSaveDocNote
+  onSaveDocNote,
+  exportButton
 }: {
   annotations: Annotation[]
   missing: string[]
@@ -428,6 +429,8 @@ export function NotesPanel({
   onEdit: (a: Annotation, rect: ScreenRect) => void
   docNote: string
   onSaveDocNote: (text: string) => Promise<void>
+  /** "Xuất…" for the highlights shown (after the search and colour filters). */
+  exportButton?: (shown: Annotation[]) => React.ReactNode
 }) {
   // Search the highlights: the quoted text and the note, ignoring case and Vietnamese accents.
   const [query, setQuery] = useState('')
@@ -450,15 +453,18 @@ export function NotesPanel({
       {!annotations.length && <div className="empty">{t('Bôi đen một đoạn trong bài để highlight hoặc ghi chú.')}</div>}
       {annotations.length > 0 && (
         <div className="note-search">
-          <input
-            type="search"
-            value={query}
-            placeholder={t('Tìm trong ghi chú…')}
-            aria-label={t('Tìm trong ghi chú')}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && query && (e.stopPropagation(), setQuery(''))}
-          />
-          {filtering && <span className="note-search-count">{shown.length}/{annotations.length}</span>}
+          <div className="note-search-box">
+            <input
+              type="search"
+              value={query}
+              placeholder={t('Tìm trong ghi chú…')}
+              aria-label={t('Tìm trong ghi chú')}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && query && (e.stopPropagation(), setQuery(''))}
+            />
+            {filtering && <span className="note-search-count">{shown.length}/{annotations.length}</span>}
+          </div>
+          {exportButton?.(shown)}
         </div>
       )}
       {used.length > 1 && <ColorFilter used={used} picked={picked} onToggle={toggle} onClear={() => setColors([])} />}

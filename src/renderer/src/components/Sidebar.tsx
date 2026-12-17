@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { AppInfo, DocEntry, LibrarySnapshot, RootInfo, SearchResult, SearchStatus } from '../../../shared/types'
 import { WorkspaceMenu } from './WorkspaceMenu'
-import { buildTree, kindLabel, loadLocal, metaOf, saveLocal, STATUSES, type TreeFolder, DOC_DRAG_TYPE, FOLDER_DRAG_TYPE } from '../lib/docs'
+import { buildTree, kindLabel, loadLocal, metaOf, pinnedDocs, saveLocal, STATUSES, type TagMode, type TreeFolder, DOC_DRAG_TYPE, FOLDER_DRAG_TYPE } from '../lib/docs'
 import { timeAgo } from '../lib/ui'
 import type { StatusFilter } from '../App'
 import { t } from '../../../shared/i18n'
@@ -35,8 +35,13 @@ interface Props {
   searchRef: RefObject<HTMLInputElement | null>
   statusFilter: StatusFilter
   onStatusFilter: (s: StatusFilter) => void
-  tagFilter: string | null
-  onTagFilter: (t: string | null) => void
+  /** Tags picked (several allowed). */
+  tagFilter: string[]
+  onTagFilter: (tags: string[]) => void
+  tagMode: TagMode
+  onTagMode: (m: TagMode) => void
+  /** Pins a document to the top of the list, or unpins it. */
+  onPin: (id: string, pin: boolean) => void
   selected: string | null
   onOpen: (path: string, newTab?: boolean) => void
   appInfo: AppInfo | null
@@ -80,6 +85,8 @@ export default function Sidebar(props: Props) {
     setMenu({ ...target, x: e.clientX, y: e.clientY } as MenuTarget)
   }
   const tree = { files: props.files, openMenu }
+  const pinned = useMemo(() => pinnedDocs(docs, meta), [docs, meta])
+  const isPinned = (id: string): boolean => (meta[id]?.pinned ?? 0) > 0
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { all: allDocs.length }
@@ -182,11 +189,29 @@ export default function Sidebar(props: Props) {
 
       {tags.length > 0 && (
         <div className="filters tags">
-          {tags.map(([t, n]) => (
-            <Chip key={t} active={props.tagFilter === t} onClick={() => props.onTagFilter(props.tagFilter === t ? null : t)}>
-              #{t} <span className="count">{n}</span>
-            </Chip>
-          ))}
+          {tags.map(([tag, n]) => {
+            const on = props.tagFilter.includes(tag)
+            return (
+              <Chip key={tag} active={on} onClick={() => props.onTagFilter(on ? props.tagFilter.filter((x) => x !== tag) : [...props.tagFilter, tag])}>
+                #{tag} <span className="count">{n}</span>
+              </Chip>
+            )
+          })}
+        </div>
+      )}
+      {props.tagFilter.length > 1 && (
+        <div className="tag-mode">
+          <div className="segmented plain" role="group" aria-label={t('Khớp các tag đã chọn')}>
+            <button className={props.tagMode === 'all' ? 'active' : ''} aria-pressed={props.tagMode === 'all'} onClick={() => props.onTagMode('all')} title={t('Chỉ hiện bài có đủ mọi tag đã chọn')}>
+              {t('Có đủ {0} tag', { 0: props.tagFilter.length })}
+            </button>
+            <button className={props.tagMode === 'any' ? 'active' : ''} aria-pressed={props.tagMode === 'any'} onClick={() => props.onTagMode('any')} title={t('Hiện bài có ít nhất một tag đã chọn')}>
+              {t('Có một trong số đó')}
+            </button>
+          </div>
+          <button className="link-btn" onClick={() => props.onTagFilter([])}>
+            {t('Bỏ chọn tag')}
+          </button>
         </div>
       )}
 
@@ -213,7 +238,15 @@ export default function Sidebar(props: Props) {
           <SearchResults hits={hits} query={query} selected={selected} onOpen={onOpen} rootNames={roots.length > 1 || looseFiles.length ? rootNames : null} />
         ) : (
           <div className="group">
-            <Tree roots={roots} docs={docs} selected={selected} onOpen={onOpen} onRemoveRoot={props.onRemoveFolder} sort={props.sort} actions={tree} showEmpty={props.statusFilter === 'all' && !props.tagFilter} />
+            {pinned.length > 0 && (
+              <div className="pinned-group">
+                <div className="group-title">{t('Đã ghim')}</div>
+                {pinned.map((d) => (
+                  <DocRow key={d.path} doc={d} depth={0} selected={selected === d.path} onOpen={onOpen} pinned onMenu={(e) => openMenu(e, { kind: 'doc', doc: d })} />
+                ))}
+              </div>
+            )}
+            <Tree roots={roots} docs={docs} selected={selected} onOpen={onOpen} onRemoveRoot={props.onRemoveFolder} sort={props.sort} actions={tree} showEmpty={props.statusFilter === 'all' && !props.tagFilter.length} />
             {docs.length === 0 && roots.length > 0 && <div className="empty">{t('Không có tài liệu nào khớp.')}</div>}
             {looseFiles.length > 0 && (
               <LooseFiles files={looseFiles} docs={docs} selected={selected} onOpen={onOpen} onRemove={props.onRemoveLoose} />
@@ -222,7 +255,7 @@ export default function Sidebar(props: Props) {
         )}
       </div>
 
-      {menu && <TreeMenu target={menu} files={props.files} onClose={() => setMenu(null)} />}
+      {menu && <TreeMenu target={menu} files={props.files} pinned={menu.kind === 'doc' && isPinned(menu.doc.path)} onPin={props.onPin} onClose={() => setMenu(null)} />}
 
       {props.appInfo && (
         <div className="sidebar-foot">
@@ -481,7 +514,19 @@ function dropTarget(folderId: string, files: FileActions) {
 }
 
 /** The right-click menu of the tree. */
-function TreeMenu({ target, files, onClose }: { target: MenuTarget; files: FileActions; onClose: () => void }) {
+function TreeMenu({
+  target,
+  files,
+  pinned,
+  onPin,
+  onClose
+}: {
+  target: MenuTarget
+  files: FileActions
+  pinned: boolean
+  onPin: (id: string, pin: boolean) => void
+  onClose: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onDown = (e: MouseEvent): void => {
@@ -514,6 +559,14 @@ function TreeMenu({ target, files, onClose }: { target: MenuTarget; files: FileA
   const folderId = target.kind === 'folder' ? target.id : target.doc.rel.includes('/') ? `${target.doc.root}/${target.doc.rel.replace(/\/[^/]*$/, '')}` : target.doc.root
   return (
     <div ref={ref} className="popover menu tree-menu" role="menu" style={{ left: target.x, top: target.y }}>
+      {target.kind === 'doc' && (
+        <>
+          <button role="menuitem" onClick={run(() => onPin(target.doc.path, !pinned))}>
+            {pinned ? t('Bỏ ghim') : t('Ghim lên đầu danh sách')}
+          </button>
+          <hr />
+        </>
+      )}
       <button role="menuitem" onClick={run(() => files.newNote(folderId))}>
         {t('Bài mới…')}
         <kbd>Ctrl+N</kbd>
@@ -547,7 +600,8 @@ function DocRow({
   selected,
   onOpen,
   title,
-  onMenu
+  onMenu,
+  pinned
 }: {
   doc: DocEntry
   depth: number
@@ -555,6 +609,8 @@ function DocRow({
   onOpen: (p: string, newTab?: boolean) => void
   title?: string
   onMenu?: (e: React.MouseEvent) => void
+  /** A row of the "Đã ghim" group: not an F2 target (the same document is also in the tree). */
+  pinned?: boolean
 }) {
   return (
     <button
@@ -567,7 +623,7 @@ function DocRow({
       onContextMenu={onMenu}
       title={title ?? doc.rel}
       data-depth={depth}
-      data-id={onMenu ? doc.path : undefined}
+      data-id={onMenu && !pinned ? doc.path : undefined}
       data-name={doc.name}
       draggable
       onDragStart={(e) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_UI, type Annotation, type AppInfo, type DocEntry, type DocMeta, type LibrarySnapshot, type SearchStatus, type StudyStatus, type UiSettings } from '../../shared/types'
-import { errorMessage, kindLabel, loadLocal, metaOf, normalize, saveLocal } from './lib/docs'
+import { errorMessage, kindLabel, loadLocal, matchesTags, metaOf, normalize, saveLocal, type TagMode } from './lib/docs'
 import { applyUiSettings, timeAgo } from './lib/ui'
 import { moveReadingPositions, pruneReadingPositions } from './lib/positions'
 import Sidebar, { type FileActions, type SearchHit } from './components/Sidebar'
@@ -118,7 +118,13 @@ export default function App() {
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget>({ hash: '', n: 0 })
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  // Tags picked in the sidebar (several allowed); a document has all of them, or any one.
+  const [tagFilter, setTagFilter] = useState<string[]>([])
+  const [tagMode, setTagModeState] = useState<TagMode>(() => loadLocal<TagMode>('tag-mode', 'all'))
+  const setTagMode = useCallback((m: TagMode) => {
+    setTagModeState(m)
+    saveLocal('tag-mode', m)
+  }, [])
   const [toasts, setToasts] = useState<Toast[]>([])
   const [dismissed, setDismissed] = useState<string[]>([])
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
@@ -517,7 +523,7 @@ export default function App() {
   )
 
   const updateMeta = useCallback(
-    (path: string, patch: Partial<Pick<DocMeta, 'tags' | 'status'>>) => {
+    (path: string, patch: Partial<Pick<DocMeta, 'tags' | 'status' | 'pinned'>>) => {
       window.api
         .updateMeta(path, patch)
         .then((m) => setLib((l) => l && { ...l, meta: m }))
@@ -530,9 +536,9 @@ export default function App() {
     () =>
       docs.filter((d) => {
         const m = metaOf(meta, d.path)
-        return (statusFilter === 'all' || m.status === statusFilter) && (!tagFilter || m.tags.includes(tagFilter))
+        return (statusFilter === 'all' || m.status === statusFilter) && matchesTags(m.tags, tagFilter, tagMode)
       }),
-    [docs, meta, statusFilter, tagFilter]
+    [docs, meta, statusFilter, tagFilter, tagMode]
   )
 
   // Search runs in a background worker in the main process (window.api.search), so even
@@ -738,6 +744,9 @@ export default function App() {
         onStatusFilter={setStatusFilter}
         tagFilter={tagFilter}
         onTagFilter={setTagFilter}
+        tagMode={tagMode}
+        onTagMode={setTagMode}
+        onPin={(id, pin) => updateMeta(id, { pinned: pin ? Date.now() : 0 })}
         selected={selected}
         onOpen={(id, newTab) => void openDoc(id, '', false, newTab)}
         appInfo={appInfo}
@@ -800,7 +809,7 @@ export default function App() {
         {view === 'calendar' ? (
           <CalendarView docs={docs} roots={lib?.roots ?? []} focus={calendarFocus} onOpenDoc={(id) => void openDoc(id)} onError={notify} onInfo={inform} />
         ) : view === 'notes' ? (
-          <AllNotesView docs={docs} notes={lib?.notes ?? {}} onOpen={(path, id) => void openAnnotation(path, id)} />
+          <AllNotesView docs={docs} notes={lib?.notes ?? {}} meta={meta} onOpen={(path, id) => void openAnnotation(path, id)} onError={notify} onInfo={inform} />
         ) : current ? (
           <DocView
             key={current.path}

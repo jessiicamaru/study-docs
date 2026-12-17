@@ -16,6 +16,7 @@ import ImageView from './ImageView'
 import SheetView, { type SheetFind } from './SheetView'
 import FindBar from './FindBar'
 import VersionsDialog from './VersionsDialog'
+import ExportNotesButton from './ExportNotesButton'
 import { BookmarkList, HighlightToolbar, NotePopover, NotesPanel, PronouncePopover, TranslatePopover } from './Annotations'
 import { speakEnglish, stopSpeaking } from '../lib/speech'
 import { newAnnotationId, type OutlineItem, type ReaderHandle, type ScreenRect, type TextSelection } from './reader'
@@ -38,7 +39,7 @@ interface Props {
   scrollTarget: ScrollTarget
   /** Opened from "All notes": show this highlight instead of where you stopped reading. */
   annotationTarget: AnnotationTarget | null
-  onUpdateMeta: (patch: Partial<Pick<DocMeta, 'tags' | 'status'>>) => void
+  onUpdateMeta: (patch: Partial<Pick<DocMeta, 'tags' | 'status' | 'pinned'>>) => void
   onOpenDoc: (path: string, hash?: string) => void
   onError: (err: unknown) => void
   onInfo: (text: string) => void
@@ -627,7 +628,7 @@ export default function DocView(props: Props) {
                 </button>
               </>
             )}
-            <MoreMenu doc={doc} onError={onError} onExport={canEdit ? exportPdf : null} hasNotes={annotations.length > 0 || !!props.docNote} exporting={exporting} onVersions={canEdit ? () => void openVersions() : null} />
+            <MoreMenu doc={doc} onError={onError} onExport={canEdit ? exportPdf : null} hasNotes={annotations.length > 0 || !!props.docNote} exporting={exporting} onVersions={canEdit ? () => void openVersions() : null} pinned={(meta.pinned ?? 0) > 0} onPin={(pin) => onUpdateMeta({ pinned: pin ? Date.now() : 0 })} />
           </div>
         )}
       </header>
@@ -681,6 +682,15 @@ export default function DocView(props: Props) {
                   onGoto={(a) => readerRef.current?.gotoAnnotation(a.id)}
                   onEdit={(a, rect) => setNoteEditor({ id: a.id, rect })}
                   docNote={props.docNote}
+                  exportButton={(shown) => (
+                    <ExportNotesButton
+                      items={shown.map((a) => ({ doc, a }))}
+                      title={t('Ghi chú - {0}', { 0: doc.title || doc.name })}
+                      tagsOf={() => meta.tags}
+                      onError={onError}
+                      onInfo={onInfo}
+                    />
+                  )}
                   onSaveDocNote={async (text) => {
                     try {
                       props.onDocNoteChange(await window.api.saveDocNote(doc.path, text))
@@ -774,9 +784,11 @@ interface MoreMenuProps {
   exporting: boolean
   /** null for documents without versions (only .md / .html written in the app have them). */
   onVersions: (() => void) | null
+  pinned: boolean
+  onPin: (pin: boolean) => void
 }
 
-function MoreMenu({ doc, onError, onExport, hasNotes, exporting, onVersions }: MoreMenuProps) {
+function MoreMenu({ doc, onError, onExport, hasNotes, exporting, onVersions, pinned, onPin }: MoreMenuProps) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -800,6 +812,7 @@ function MoreMenu({ doc, onError, onExport, hasNotes, exporting, onVersions }: M
           {onExport && hasNotes && (
             <button disabled={exporting} onClick={() => (setOpen(false), void onExport(true))}>{t('Xuất PDF kèm highlight và ghi chú…')}</button>
           )}
+          <button onClick={() => (setOpen(false), onPin(!pinned))}>{pinned ? t('Bỏ ghim') : t('Ghim lên đầu danh sách')}</button>
           {onVersions && <button onClick={() => (setOpen(false), onVersions())}>{t('Phiên bản trước…')}</button>}
           <button onClick={() => (setOpen(false), window.api.openPath(doc.path).catch(onError))}>{t('Mở bằng app mặc định')}</button>
           <button onClick={() => (setOpen(false), window.api.revealInFolder(doc.path).catch(onError))}>{t('Hiện trong thư mục')}</button>

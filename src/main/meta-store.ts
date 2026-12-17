@@ -56,6 +56,7 @@ export class MetaStore extends DocStore<DocMeta> {
     return this.enqueue(async () => {
       const merged: DocMeta = { ...DEFAULT_META, ...this.docs[docPath], ...patch }
       merged.tags = [...new Set(merged.tags.map((t) => t.trim()).filter(Boolean))]
+      if (!merged.pinned) delete merged.pinned
       if (doc?.hash) merged.hash = doc.hash
       if (doc?.name) merged.name = doc.name
       await this.write({ ...this.docs, [docPath]: merged })

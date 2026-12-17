@@ -1949,6 +1949,25 @@ function registerIpc(): void {
     await fs.writeFile(filePath, JSON.stringify(await exportData(), null, 2), 'utf8')
     return filePath
   })
+  // Exported notes (Markdown, Anki CSV): the renderer makes the text, this asks where to save it.
+  let lastExportDir = ''
+  ipcMain.handle('file:saveText', async (_e, file: { title?: unknown; name?: unknown; ext?: unknown; content?: unknown }) => {
+    const ext = file?.ext === 'csv' ? 'csv' : 'md'
+    const name = String(file?.name ?? '').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 100) || 'Study Docs'
+    const { canceled, filePath } = await dialog.showSaveDialog(win!, {
+      title: (typeof file?.title === 'string' ? file.title : '') || t('Lưu file'),
+      defaultPath: path.join(lastExportDir || app.getPath('documents'), `${name}.${ext}`),
+      filters: [ext === 'csv' ? { name: t('CSV (Anki)'), extensions: ['csv'] } : { name: 'Markdown', extensions: ['md'] }]
+    })
+    if (canceled || !filePath) return null
+    try {
+      await fs.writeFile(filePath, String(file?.content ?? ''), 'utf8')
+    } catch (err) {
+      throw friendlyWriteError(err)
+    }
+    lastExportDir = path.dirname(filePath)
+    return filePath
+  })
   ipcMain.handle('data:import', async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
       title: t('Khôi phục tag và ghi chú'),
@@ -1970,10 +1989,11 @@ function registerIpc(): void {
   ipcMain.handle('meta:update', async (_e, id: string, patch: Partial<DocMeta>) => {
     const loc = locate(id)
     if (!loc?.root.meta) throw new Error(t('File nằm ngoài thư mục tài liệu'))
-    // Only tags and status can be changed from the UI.
+    // Only tags, status and the pin can be changed from the UI.
     const clean: Partial<DocMeta> = {}
     if (Array.isArray(patch.tags)) clean.tags = patch.tags.map(String)
     if (patch.status) clean.status = patch.status
+    if ('pinned' in patch) clean.pinned = Number(patch.pinned) > 0 ? Number(patch.pinned) : 0
     try {
       await loc.root.meta.update(loc.rel, clean, loc.root.docs.find((d) => d.path === loc.rel))
       return (await snapshot()).meta

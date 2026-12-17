@@ -16,6 +16,19 @@ export function metaOf(meta: Record<string, DocMeta>, path: string): DocMeta {
   return { ...DEFAULT_META, ...meta[path] }
 }
 
+/** Several tags picked in the sidebar: a document needs all of them, or any one of them. */
+export type TagMode = 'all' | 'any'
+
+export function matchesTags(tags: string[], picked: string[], mode: TagMode): boolean {
+  if (!picked.length) return true
+  return mode === 'all' ? picked.every((t) => tags.includes(t)) : picked.some((t) => tags.includes(t))
+}
+
+/** The pinned documents among these, in the order they were pinned. */
+export function pinnedDocs<T extends { path: string }>(docs: T[], meta: Record<string, DocMeta>): T[] {
+  return docs.filter((d) => (meta[d.path]?.pinned ?? 0) > 0).sort((a, b) => meta[a.path].pinned! - meta[b.path].pinned!)
+}
+
 /** URL the main process serves a document at (see protocol.handle in src/main/index.ts). */
 export function docUrl(path: string): string {
   return 'doc://library/' + path.split('/').map(encodeURIComponent).join('/')

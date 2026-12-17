@@ -51,6 +51,7 @@ const api: DocsApi = {
   forgetWorkspace: (file) => ipcRenderer.invoke('workspace:forget', file),
   pathForFile: (file) => webUtils.getPathForFile(file),
   exportData: () => ipcRenderer.invoke('data:export'),
+  saveTextFile: (file) => ipcRenderer.invoke('file:saveText', file),
   getAutoBackup: () => ipcRenderer.invoke('backup:getAuto'),
   setAutoBackup: (settings) => ipcRenderer.invoke('backup:setAuto', settings),
   chooseBackupFolder: () => ipcRenderer.invoke('backup:chooseFolder'),

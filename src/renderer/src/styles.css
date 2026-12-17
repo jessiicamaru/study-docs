@@ -107,6 +107,10 @@ kbd {
 
 .filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 12px 8px; }
 .filters.tags { padding-top: 0; }
+.tag-mode { display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; }
+.tag-mode .segmented button { padding: 3px 9px; font-size: 11.5px; }
+.tag-mode .link-btn { font-size: 11.5px; }
+.pinned-group { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .chip {
   border: 1px solid var(--line); background: transparent; color: var(--ink-soft);
   border-radius: 999px; padding: 3px 9px; font-size: 12px; line-height: 1.5;
@@ -1214,7 +1218,11 @@ input.sheet-goto { width: 80px; border: 1px solid var(--accent); outline: none; 
 }
 
 /* ---------- searching the notes ---------- */
-.note-search { position: relative; margin-bottom: 8px; }
+.note-search { position: relative; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.note-search > input { flex: 1; min-width: 0; }
+.note-search-box { position: relative; flex: 1; min-width: 0; }
+.export-notes { flex: none; }
+.all-notes-head .export-notes { margin-left: auto; align-self: center; }
 .note-search input { width: 100%; box-sizing: border-box; padding: 6px 44px 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12.5px; outline: none; }
 .note-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .note-search-count { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--ink-faint); pointer-events: none; }
