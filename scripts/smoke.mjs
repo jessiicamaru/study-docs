@@ -2537,6 +2537,60 @@ try {
   await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
   await page.waitForSelector('.all-notes', { state: 'detached' })
 
+  step('55. Earlier versions of a note: a save that empties the note keeps the text before; it can be put back. Automatic backup into a folder')
+  await openDoc('Dán thử')
+  await docPathIs('Dán thử.md')
+  const beforeWipe = read('Dán thử.md')
+  await page.click('.doc-header .btn:has-text("Viết")')
+  await page.waitForSelector('.md-editor .cm-content')
+  await page.click('.md-editor .cm-content')
+  await page.keyboard.press('Control+A')
+  await page.keyboard.press('Delete')
+  await page.keyboard.type('Còn mỗi dòng này')
+  await page.keyboard.press('Control+S')
+  await page.waitForFunction(() => !document.querySelector('.md-toolbar .dirty-dot'))
+  check(read('Dán thử.md') === 'Còn mỗi dòng này', 'the note was emptied and saved')
+  await page.click('.md-toolbar >> text=Xong')
+  await page.waitForSelector('.md-editor', { state: 'detached' })
+  await page.click('.doc-header .more .btn')
+  await page.click('.popover.menu >> text=Phiên bản trước…')
+  await page.waitForSelector('dialog.versions-dialog .versions-list button')
+  await page.waitForFunction((t) => document.querySelector('dialog.versions-dialog .versions-preview')?.textContent === t, beforeWipe)
+  check(true, 'the text before the save is listed as an earlier version')
+  await setAnswer('accept')
+  await page.click('dialog.versions-dialog .btn.primary')
+  await page.waitForSelector('dialog.versions-dialog', { state: 'detached' })
+  await setAnswer('dismiss')
+  await page.waitForFunction(() => document.querySelector('.markdown')?.textContent.includes('Chọn chỉ mục'), null, { timeout: 5000 })
+  check(read('Dán thử.md') === beforeWipe, 'restoring puts the old text back in the file, and the page shows it')
+  const kept = await page.evaluate(async (id) => (await window.api.noteVersions(id)).length, (await page.evaluate(async () => (await window.api.getLibrary()).docs.find((d) => d.rel === 'Dán thử.md').path)))
+  check(kept >= 2, `the text replaced by the restore is kept too (${kept} versions)`)
+
+  const autoDir = path.join(workDir, 'OneDrive backup')
+  mkdirSync(autoDir)
+  await app.evaluate(({ dialog }, dir) => {
+    globalThis.__realOpen2 = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+  }, autoDir)
+  await page.click('.sidebar-head .icon-btn[title="Cài đặt"]')
+  await settingsTab('Dữ liệu')
+  await page.click('dialog.settings .segmented button:has-text("Hằng ngày")')
+  await page.waitForFunction(() => document.querySelector('dialog.settings .backup-folder')?.textContent.includes('OneDrive backup'))
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('dialog.settings .setting-row')].some((r) => r.textContent.includes('Lần gần nhất') && !r.textContent.includes('Chưa có')),
+    null,
+    { timeout: 10000 }
+  )
+  const autoFiles = readdirSync(autoDir).filter((n) => n.startsWith('Study Docs - auto'))
+  const autoData = autoFiles.length ? JSON.parse(readFileSync(path.join(autoDir, autoFiles[0]), 'utf8')) : null
+  check(autoFiles.length === 1 && autoData?.app === 'study-docs' && autoData.folders.length > 0, `turning on daily backup writes a backup into the folder right away (${autoFiles.join(', ')})`)
+  await page.click('dialog.settings >> text=Sao lưu ngay')
+  await page.waitForSelector('dialog.settings .dialog-msg >> text=Đã sao lưu')
+  check(true, '"Sao lưu ngay" writes another one')
+  await page.click('dialog.settings .segmented button:has-text("Tắt") >> nth=-1')
+  await page.click('dialog.settings >> text=Xong')
+  await app.evaluate(({ dialog }) => (dialog.showOpenDialog = globalThis.__realOpen2))
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

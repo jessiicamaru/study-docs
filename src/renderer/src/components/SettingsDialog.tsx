@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULT_UI, type AppInfo, type LibrarySnapshot, type RecoveryItem, type RootInfo, type UiSettings } from '../../../shared/types'
+import { DEFAULT_UI, type AppInfo, type AutoBackupStatus, type LibrarySnapshot, type RecoveryItem, type RootInfo, type UiSettings } from '../../../shared/types'
 import { errorMessage } from '../lib/docs'
-import { t } from '../../../shared/i18n'
+import { getLanguage, t } from '../../../shared/i18n'
 import { confirmDialog } from '../lib/ask'
 
 const ACCENTS = [
@@ -339,6 +339,7 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
           </Row>
           <p className="hint">{t('Dùng khi chuyển sang máy khác hoặc cài lại Windows. Khôi phục không xoá gì: dữ liệu trong file được gộp vào dữ liệu đang có.')}</p>
         </section>
+        <AutoBackupSection onError={reportError} onInfo={reportInfo} />
 
           {lib && <TagsSection lib={lib} onError={reportError} onInfo={reportInfo} />}
         </>
@@ -364,6 +365,89 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
         </button>
       </footer>
     </dialog>
+  )
+}
+
+/** Backing up by itself into a folder you pick (e.g. in OneDrive), every day or week. */
+function AutoBackupSection({ onError, onInfo }: { onError: (err: unknown) => void; onInfo: (text: string) => void }) {
+  const [status, setStatus] = useState<AutoBackupStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    window.api.getAutoBackup().then(setStatus).catch(onError)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  if (!status) return null
+  const { settings, state } = status
+  const run = async (job: () => Promise<AutoBackupStatus>): Promise<AutoBackupStatus | null> => {
+    setBusy(true)
+    try {
+      const next = await job()
+      setStatus(next)
+      return next
+    } catch (err) {
+      onError(err)
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pickFolder = async (): Promise<string | null> => {
+    const folder = await window.api.chooseBackupFolder()
+    if (folder) await run(() => window.api.setAutoBackup({ every: settings.every === 'off' ? 'day' : settings.every, folder }))
+    return folder
+  }
+  return (
+    <section>
+      <h3>{t('Tự sao lưu')}</h3>
+      <Row label={t('Sao lưu tự động')}>
+        <Segmented
+          value={settings.every}
+          options={[
+            ['off', t('Tắt')],
+            ['day', t('Hằng ngày')],
+            ['week', t('Hằng tuần')]
+          ]}
+          onChange={(every) => {
+            // Turning it on without a folder: pick one first.
+            if (every !== 'off' && !settings.folder) void pickFolder()
+            else void run(() => window.api.setAutoBackup({ ...settings, every }))
+          }}
+        />
+      </Row>
+      <Row label={t('Thư mục')}>
+        <div className="recovery-actions">
+          <span className="backup-folder" title={settings.folder}>{settings.folder || t('Chưa chọn')}</span>
+          <button className="btn small" disabled={busy} onClick={() => void pickFolder().catch(onError)}>
+            {settings.folder ? t('Đổi…') : t('Chọn thư mục…')}
+          </button>
+        </div>
+      </Row>
+      {settings.folder && (
+        <Row label={t('Lần gần nhất')}>
+          <div className="recovery-actions">
+            <span className={state.error ? 'backup-error' : ''}>
+              {state.error ?? (state.last ? new Date(state.last).toLocaleString(getLanguage() === 'en' ? 'en-GB' : 'vi-VN') : t('Chưa có'))}
+            </span>
+            <button
+              className="btn small"
+              disabled={busy}
+              onClick={async () => {
+                const next = await run(() => window.api.backupNow())
+                if (next && !next.state.error && next.state.lastFile) onInfo(t('Đã sao lưu vào {0}', { 0: next.state.lastFile }))
+              }}
+            >
+              {t('Sao lưu ngay')}
+            </button>
+            {state.lastFile && (
+              <button className="btn small" onClick={() => window.api.revealAutoBackup().catch(onError)}>
+                {t('Mở thư mục')}
+              </button>
+            )}
+          </div>
+        </Row>
+      )}
+      <p className="hint">{t('Ghi cùng loại file với "Sao lưu ra file…" (tag, trạng thái, highlight, ghi chú, lịch) vào thư mục bạn chọn, ví dụ một thư mục trong OneDrive. Giữ 10 bản tự động gần nhất; file bạn tự lưu ở đó không bị đụng tới. Chỉ chạy khi app đang mở.')}</p>
+    </section>
   )
 }
 

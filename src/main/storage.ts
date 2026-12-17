@@ -4,6 +4,7 @@
 // "Recently opened" changes on every click, so it is kept here instead of in the
 // per-folder data (tags, notes) in data<folder key>.
 
+import type { AutoBackupSettings, AutoBackupState } from './auto-backup'
 import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -27,6 +28,9 @@ interface Settings {
   recentWorkspaces?: string[]
   /** Workspace files whose network paths you allowed. */
   workspaceNetworkOk?: string[]
+  /** Backing up by itself (see auto-backup.ts). */
+  autoBackup?: Partial<AutoBackupSettings>
+  autoBackupState?: Partial<AutoBackupState>
 }
 
 /** v2: { version: 2, files: { "<absolute path, lower-case on Windows>": timestamp } } */

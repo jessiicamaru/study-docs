@@ -15,6 +15,7 @@ import ArticleView from './ArticleView'
 import ImageView from './ImageView'
 import SheetView, { type SheetFind } from './SheetView'
 import FindBar from './FindBar'
+import VersionsDialog from './VersionsDialog'
 import { BookmarkList, HighlightToolbar, NotePopover, NotesPanel, PronouncePopover, TranslatePopover } from './Annotations'
 import { speakEnglish, stopSpeaking } from '../lib/speech'
 import { newAnnotationId, type OutlineItem, type ReaderHandle, type ScreenRect, type TextSelection } from './reader'
@@ -151,6 +152,16 @@ export default function DocView(props: Props) {
     setEditMtime(null)
     updateDirty(false)
   }, [updateDirty])
+
+  // "Phiên bản trước…": leaves editing first (the dialog shows and replaces the saved file).
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  const openVersions = async (): Promise<void> => {
+    if (mode !== 'view') {
+      if (dirty && !(await confirmDialog({ message: t('Bỏ các thay đổi chưa lưu?'), ok: t('Bỏ thay đổi'), cancel: t('Tiếp tục sửa'), danger: true }))) return
+      stopEdit()
+    }
+    setVersionsOpen(true)
+  }
 
   const cancelEdit = useCallback(async (): Promise<void> => {
     if (dirty && !(await confirmDialog({ message: t('Bỏ các thay đổi chưa lưu?'), ok: t('Bỏ thay đổi'), cancel: t('Tiếp tục sửa'), danger: true }))) return
@@ -453,6 +464,7 @@ export default function DocView(props: Props) {
 
   return (
     <div className="doc-view">
+      {versionsOpen && <VersionsDialog doc={doc} onClose={() => setVersionsOpen(false)} onRestored={() => onInfo(t('Đã khôi phục phiên bản trước. Nội dung vừa thay được giữ lại trong "Phiên bản trước…".'))} />}
       <header className="doc-header">
         <div className="doc-title-row">
           <div className="history-buttons">
@@ -615,7 +627,7 @@ export default function DocView(props: Props) {
                 </button>
               </>
             )}
-            <MoreMenu doc={doc} onError={onError} onExport={canEdit ? exportPdf : null} hasNotes={annotations.length > 0 || !!props.docNote} exporting={exporting} />
+            <MoreMenu doc={doc} onError={onError} onExport={canEdit ? exportPdf : null} hasNotes={annotations.length > 0 || !!props.docNote} exporting={exporting} onVersions={canEdit ? () => void openVersions() : null} />
           </div>
         )}
       </header>
@@ -760,9 +772,11 @@ interface MoreMenuProps {
   onExport: ((withNotes: boolean) => Promise<void>) | null
   hasNotes: boolean
   exporting: boolean
+  /** null for documents without versions (only .md / .html written in the app have them). */
+  onVersions: (() => void) | null
 }
 
-function MoreMenu({ doc, onError, onExport, hasNotes, exporting }: MoreMenuProps) {
+function MoreMenu({ doc, onError, onExport, hasNotes, exporting, onVersions }: MoreMenuProps) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -786,6 +800,7 @@ function MoreMenu({ doc, onError, onExport, hasNotes, exporting }: MoreMenuProps
           {onExport && hasNotes && (
             <button disabled={exporting} onClick={() => (setOpen(false), void onExport(true))}>{t('Xuất PDF kèm highlight và ghi chú…')}</button>
           )}
+          {onVersions && <button onClick={() => (setOpen(false), onVersions())}>{t('Phiên bản trước…')}</button>}
           <button onClick={() => (setOpen(false), window.api.openPath(doc.path).catch(onError))}>{t('Mở bằng app mặc định')}</button>
           <button onClick={() => (setOpen(false), window.api.revealInFolder(doc.path).catch(onError))}>{t('Hiện trong thư mục')}</button>
         </div>

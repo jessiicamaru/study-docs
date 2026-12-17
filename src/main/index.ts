@@ -18,7 +18,9 @@ import type { DocKeyed, DocStore } from './doc-store'
 import { ScanCache } from './scan-cache'
 import { SearchService } from './search'
 import { NotesStore, sanitizeAnnotation, sanitizeBookmark } from './notes-store'
-import { loadLooseFiles, loadRecent, loadUiSettings, loadWorkspacePaths, loadWorkspaceSettings, markOpened, sanitizeUi, saveLooseFiles, saveSettings, saveWorkspacePaths, saveWorkspaceSettings } from './storage'
+import { NoteHistory } from './note-history'
+import { isDue, sanitizeAutoBackup, writeBackup, type AutoBackupSettings, type AutoBackupState } from './auto-backup'
+import { loadLooseFiles, loadRecent, loadSettings, loadUiSettings, loadWorkspacePaths, loadWorkspaceSettings, markOpened, sanitizeUi, saveLooseFiles, saveSettings, saveWorkspacePaths, saveWorkspaceSettings } from './storage'
 import { pronounce } from './pronounce'
 import { CODE_LANGUAGES, extOf } from '../shared/code-files'
 import { cleanName, isNetworkPath, nameFromFile, readWorkspaceFile, WORKSPACE_EXT, writeWorkspaceFile, type WorkspaceData } from './workspace-file'
@@ -221,6 +223,8 @@ async function snapshot(): Promise<LibrarySnapshot> {
     for (const w of [r.meta?.warning, r.notes?.warning, r.warning]) if (w) warnings.push(roots.length > 1 ? `${r.name}: ${w}` : w)
   }
   if (calendar?.warning) warnings.push(calendar.warning)
+  const backupError = (await loadSettings()).autoBackupState?.error
+  if (typeof backupError === 'string' && backupError) warnings.push(t('Tự sao lưu: {0}', { 0: backupError }))
   if (workspaceWarning) warnings.push(workspaceWarning)
   return {
     scanning,
@@ -1535,12 +1539,54 @@ async function openLibraryFile(rel: string, fromPage = false): Promise<void> {
   if (error) throw new Error(error)
 }
 
+/** Earlier versions of notes written in the app (see note-history.ts). */
+const noteHistory = new NoteHistory(path.join(app.getPath('userData'), 'history'))
+
+// ---------- backing up by itself (see auto-backup.ts) ----------
+
+let autoBackupRunning = false
+
+async function autoBackupStatus(): Promise<{ settings: AutoBackupSettings; state: AutoBackupState }> {
+  const s = await loadSettings()
+  const st = s.autoBackupState ?? {}
+  return {
+    settings: sanitizeAutoBackup(s.autoBackup),
+    state: { last: typeof st.last === 'number' ? st.last : null, lastFile: typeof st.lastFile === 'string' ? st.lastFile : null, error: typeof st.error === 'string' ? st.error : null }
+  }
+}
+
+/** Backs up if it is due (or now, with `force`). Failures are remembered and shown, never thrown. */
+async function runAutoBackup(force = false): Promise<void> {
+  if (autoBackupRunning) return
+  autoBackupRunning = true
+  try {
+    const { settings, state } = await autoBackupStatus()
+    if (!settings.folder || (!force && !isDue(settings, state.last, Date.now()))) return
+    let next: AutoBackupState
+    try {
+      const file = await writeBackup(settings.folder, await exportData())
+      next = { last: Date.now(), lastFile: file, error: null }
+    } catch (err) {
+      const missing = err instanceof Error && err.message === 'missing-folder'
+      const error = missing
+        ? t('Không thấy thư mục sao lưu "{0}" (ổ đĩa đã rút ra, hoặc thư mục bị xoá / đổi tên).', { 0: settings.folder })
+        : t('Không ghi được bản sao lưu vào "{0}": {1}', { 0: settings.folder, 1: err instanceof Error ? err.message : String(err) })
+      next = { ...state, error }
+    }
+    const changed = next.error !== state.error
+    await saveSettings({ autoBackupState: next })
+    if (changed) await pushSnapshot()
+  } finally {
+    autoBackupRunning = false
+  }
+}
+
 /**
  * Writes a document only if it still has the modified time the editor started from,
  * so an edit never silently overwrites a change made in another program.
  * Writes to a hidden temp file first, then renames it over the original.
  */
-async function writeDocChecked(rel: string, build: (current: string) => string, expectedMtime: number): Promise<number> {
+async function writeDocChecked(rel: string, build: (current: string) => string, expectedMtime: number, keepBefore = false): Promise<number> {
   const abs = inLibrary(rel)
   const kind = abs ? kindOf(abs) : null
   if (!abs || (kind !== 'md' && kind !== 'html')) throw new Error(t('Chỉ sửa được file .md / .html trong thư mục tài liệu.'))
@@ -1549,7 +1595,10 @@ async function writeDocChecked(rel: string, build: (current: string) => string, 
     throw new Error(t('File vừa bị thay đổi bên ngoài app. Bài đã được tải lại; hãy sửa lại thay đổi của bạn.'))
   }
   // Refuse files that aren't UTF-8: saving them as UTF-8 would garble their text (issue #4).
-  const content = build(decodeUtf8Strict(await fs.readFile(abs)))
+  const before = decodeUtf8Strict(await fs.readFile(abs))
+  const content = build(before)
+  // The text being replaced may be kept as an earlier version (never stops the save).
+  await noteHistory.beforeSave(abs, before, content, Date.now(), keepBefore).catch((err) => console.error('note history', err))
   const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.studydocs-tmp`)
   try {
     await fs.writeFile(tmp, content, 'utf8')
@@ -2099,6 +2148,51 @@ function registerIpc(): void {
     return clean
   })
 
+  // Earlier versions of a note (see note-history.ts).
+  const historyFile = (rel: unknown): string => {
+    const abs = inLibrary(String(rel))
+    if (!abs || (kindOf(abs) !== 'md' && kindOf(abs) !== 'html')) throw new Error(t('Chỉ sửa được file .md / .html trong thư mục tài liệu.'))
+    return abs
+  }
+  ipcMain.handle('history:list', (_e, rel: string) => noteHistory.list(historyFile(rel)))
+  ipcMain.handle('history:read', (_e, rel: string, id: number) => noteHistory.read(historyFile(rel), Number(id)))
+  ipcMain.handle('history:restore', async (_e, rel: string, id: number, expectedMtime: number) => {
+    const abs = historyFile(rel)
+    const text = await noteHistory.read(abs, Number(id))
+    // -1: replace what is on disk now (it is kept as a version first, so nothing is lost).
+    const mtime = Number(expectedMtime) === -1 ? (await fs.stat(abs)).mtimeMs : Number(expectedMtime)
+    return writeDocChecked(String(rel), () => text, mtime, true)
+  })
+
+  // Backing up by itself.
+  ipcMain.handle('backup:getAuto', () => autoBackupStatus())
+  ipcMain.handle('backup:setAuto', async (_e, input: Partial<AutoBackupSettings>) => {
+    const settings = sanitizeAutoBackup(input)
+    const before = await autoBackupStatus()
+    // Another folder or turned off: the old error no longer applies.
+    const state = before.settings.folder !== settings.folder || settings.every === 'off' ? { ...before.state, error: null } : before.state
+    await saveSettings({ autoBackup: settings, autoBackupState: state })
+    await runAutoBackup()
+    await pushSnapshot()
+    return autoBackupStatus()
+  })
+  ipcMain.handle('backup:chooseFolder', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
+      title: t('Thư mục để tự sao lưu'),
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return canceled || !filePaths[0] ? null : filePaths[0]
+  })
+  ipcMain.handle('backup:now', async () => {
+    await runAutoBackup(true)
+    return autoBackupStatus()
+  })
+  ipcMain.handle('backup:reveal', async () => {
+    const { state, settings } = await autoBackupStatus()
+    if (state.lastFile) shell.showItemInFolder(state.lastFile)
+    else if (settings.folder) void shell.openPath(settings.folder)
+  })
+
   ipcMain.handle('doc:write', (_e, rel: string, content: string, expectedMtime: number) => {
     if (typeof content !== 'string') throw new Error(t('Nội dung không hợp lệ'))
     return writeDocChecked(rel, () => content, expectedMtime)
@@ -2397,6 +2491,9 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     registerCalendarIpc()
     registerFileIpc()
+    // Back up by itself when due: a minute after start, then checked every hour.
+    setTimeout(() => void runAutoBackup(), 60_000)
+    setInterval(() => void runAutoBackup(), 3600_000)
     blockNetworkForPrinting()
     const startUi = await loadUiSettings()
     applySpellcheck(startUi.spellcheck)

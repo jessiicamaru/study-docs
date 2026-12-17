@@ -146,6 +146,19 @@ export interface Annotation extends TextQuote {
   updated: number
 }
 
+/** An earlier version of a note, kept before a save replaced it. */
+export interface NoteVersion {
+  /** When it was kept (ms). */
+  id: number
+  /** Bytes (UTF-8). */
+  size: number
+}
+
+export interface AutoBackupStatus {
+  settings: { every: 'off' | 'day' | 'week'; folder: string }
+  state: { last: number | null; lastFile: string | null; error: string | null }
+}
+
 /** Appearance settings, stored in %APPDATA%\Study Docs\settings.json. */
 export interface UiSettings {
   theme: 'system' | 'light' | 'dark'
@@ -374,6 +387,20 @@ export interface DocsApi {
   exportData(): Promise<string | null>
   /** Merges a backup file into the current data. Resolves with how many documents it had, or null if cancelled. */
   importData(): Promise<number | null>
+  /** Backing up by itself: its settings and how the last one went. */
+  getAutoBackup(): Promise<AutoBackupStatus>
+  setAutoBackup(settings: { every: 'off' | 'day' | 'week'; folder: string }): Promise<AutoBackupStatus>
+  /** Picks the folder for automatic backups; null if cancelled. */
+  chooseBackupFolder(): Promise<string | null>
+  /** Backs up into that folder right away. */
+  backupNow(): Promise<AutoBackupStatus>
+  /** Shows the last automatic backup in Explorer. */
+  revealAutoBackup(): Promise<void>
+  /** Earlier versions of a note (.md / .html), newest first. */
+  noteVersions(path: string): Promise<NoteVersion[]>
+  readNoteVersion(path: string, id: number): Promise<string>
+  /** Puts an earlier version back (the current text is kept as a version first). Resolves with the new mtime. */
+  restoreNoteVersion(path: string, id: number, expectedMtime: number): Promise<number>
   /** Raw bytes of a document (used for EPUB books). */
   readBinary(path: string): Promise<Uint8Array>
   /** Full-text search over all documents (accent-insensitive). */
