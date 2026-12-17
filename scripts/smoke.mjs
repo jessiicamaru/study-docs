@@ -2666,6 +2666,38 @@ try {
   await page.waitForSelector('.all-notes', { state: 'detached' })
   await app.evaluate(({ dialog }) => (dialog.showSaveDialog = globalThis.__realSave3))
 
+  step('57. Today: classes of the day, documents to study and review, new notes')
+  const reactStatus = JSON.parse(readFileSync(metaFile, 'utf8')).docs[REACT]?.status ?? 'new'
+  await page.click(reactRow)
+  await docPathIs(REACT)
+  await page.click('.doc-controls .status-review')
+  await page.waitForFunction(() => document.querySelector('.doc-controls .status-review.active'))
+  await page.click('.sidebar-head .icon-btn[title="Hôm nay"]')
+  await page.waitForSelector('.today')
+  await page.waitForFunction(() => !document.querySelector('.today-classes')?.textContent.includes('Đang tải'))
+  const reactTitle = await page.evaluate(async (id) => (await window.api.getLibrary()).docs.find((d) => d.path === id).title, ids[REACT])
+  const sectionTitles = (name) =>
+    page.evaluate(
+      (n) => [...document.querySelectorAll('.today-section')].filter((s) => s.querySelector('h3')?.textContent === n).flatMap((s) => [...s.querySelectorAll('.row-title')].map((e) => e.textContent)),
+      name
+    )
+  await page.screenshot({ path: shot('57-today') })
+  check((await sectionTitles('Cần ôn')).includes(reactTitle), 'a document marked "Cần ôn" is listed to review')
+  check((await page.locator('.today-notes .all-note').count()) > 0, 'highlights made today are listed under new notes')
+  await page.evaluate((title) => {
+    const row = [...document.querySelectorAll('.today-row')].find((r) => r.querySelector('.row-title')?.textContent === title && r.querySelector('.today-done'))
+    row.querySelector('.today-done').click()
+  }, reactTitle)
+  await page.waitForFunction((title) => ![...document.querySelectorAll('.today-row')].some((r) => r.querySelector('.row-title')?.textContent === title && r.querySelector('.today-done')), reactTitle)
+  check(JSON.parse(readFileSync(metaFile, 'utf8')).docs[REACT]?.status === 'done', '"Đã ôn xong" marks it learned and takes it off the list')
+  await page.click('.today-notes .note-card-quote')
+  await page.waitForSelector('.today', { state: 'detached' })
+  await page.waitForSelector('.doc-view')
+  check(true, 'clicking a new note opens its document')
+  await page.click(reactRow)
+  await docPathIs(REACT)
+  await page.click(`.doc-controls .status-${reactStatus}`)
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

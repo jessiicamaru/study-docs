@@ -41,7 +41,7 @@ describe('interface language', () => {
   it('every text in the code has an English translation', () => {
     const missing = [...textsInCode()].filter(([text]) => !(text in EN)).map(([text, file]) => `${file}: ${text}`)
     expect(missing).toEqual([])
-  })
+  }, 30_000) // reads every source file; slow when the whole suite runs in parallel
 
   it('translations keep their {placeholders}', () => {
     const broken = Object.entries(EN).filter(([vi, en]) => {

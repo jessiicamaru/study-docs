@@ -57,6 +57,9 @@ interface Props {
   /** "All notes" is shown instead of a document. */
   notesOpen: boolean
   onToggleNotes: () => void
+  /** "Hôm nay" is shown instead of a document. */
+  todayOpen: boolean
+  onToggleToday: () => void
   onAddFolders: () => void
   onRemoveFolder: (key: string) => void
   sort: 'name' | 'modified'
@@ -137,6 +140,9 @@ export default function Sidebar(props: Props) {
           onClick={() => props.onRecentOpen(!props.recentOpen)}
         >
           <ClockIcon />
+        </button>
+        <button className={`icon-btn ${props.todayOpen ? 'active' : ''}`} title={t('Hôm nay')} aria-pressed={props.todayOpen} onClick={props.onToggleToday}>
+          <SunIcon />
         </button>
         <button className={`icon-btn ${props.calendarOpen ? 'active' : ''}`} title={t('Lịch học')} aria-pressed={props.calendarOpen} onClick={props.onToggleCalendar}>
           <CalendarIcon />
@@ -758,6 +764,15 @@ function NotesIcon() {
     <svg {...iconProps}>
       <path d="M6 3.5h9l3.5 3.5v13.5H6z" />
       <path d="M9 11h7M9 14.5h7M9 18h4" />
+    </svg>
+  )
+}
+
+function SunIcon() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
     </svg>
   )
 }
