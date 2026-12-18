@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNarrow } from './lib/web-api'
 import { DEFAULT_UI, type Annotation, type AppInfo, type DocEntry, type DocMeta, type LibrarySnapshot, type SearchStatus, type StudyStatus, type UiSettings } from '../../shared/types'
 import { errorMessage, kindLabel, loadLocal, matchesTags, metaOf, normalize, saveLocal, type TagMode } from './lib/docs'
 import { applyUiSettings, timeAgo } from './lib/ui'
@@ -118,6 +119,8 @@ export default function App() {
     setSidebarHidden(!show)
     saveLocal('sidebar-hidden', !show)
   }, [])
+  // On a phone the sidebar covers the page, so it steps aside once something is opened.
+  const narrow = useNarrow()
   // The open document has unsaved edits (a dot on its tab).
   const [unsaved, setUnsaved] = useState(false)
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget>({ hash: '', n: 0 })
@@ -307,6 +310,9 @@ export default function App() {
   }, [docs, lib?.meta])
 
   /** Opens a document; returns false if you chose to stay because of unsaved edits. */
+  useEffect(() => {
+    if (narrow) setSidebarHidden(true)
+  }, [narrow, selected, view])
   const openDoc = useCallback(
     async (path: string, hash = '', fromHistory = false, newTab = false): Promise<boolean> => {
       if (path === sidePathRef.current && sideDirtyRef.current) {
@@ -840,6 +846,7 @@ export default function App() {
   return (
     // The whole window is drawn again when the language changes (texts come from t()).
     <div className={`app ${sidebarHidden ? 'sidebar-hidden' : ''}`} key={ui.language}>
+      {narrow && !sidebarHidden && <div className="drawer-backdrop" onClick={() => showSidebar(false)} />}
       {sidebarHidden && (
         <nav className="side-rail" aria-label={t('Thanh bên đang ẩn')}>
           <button className="icon-btn" title={t('Hiện thanh bên (Ctrl+\\)')} aria-label={t('Hiện thanh bên')} onClick={() => showSidebar(true)}>

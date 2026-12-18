@@ -1,9 +1,13 @@
+import { installWebApi } from './lib/web-api'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import PrintPage from './PrintPage'
 import CaptureView from './CaptureView'
 import './styles.css'
+
+// In a phone's browser: window.api over HTTP (before anything uses it).
+installWebApi()
 
 // #print=<doc id>[&notes=1]: hidden window used to export a Markdown document to PDF.
 const hash = new URLSearchParams(location.hash.slice(1))

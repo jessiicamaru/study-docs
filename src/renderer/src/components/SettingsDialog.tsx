@@ -3,6 +3,9 @@ import { DEFAULT_UI, type AppInfo, type AutoBackupStatus, type LibrarySnapshot, 
 import { errorMessage } from '../lib/docs'
 import { getLanguage, t } from '../../../shared/i18n'
 import { confirmDialog } from '../lib/ask'
+import { isWeb } from '../lib/web-api'
+import QRCode from 'qrcode'
+import type { WebStatus } from '../../../shared/types'
 
 const ACCENTS = [
   { name: 'Cam đất', value: '#b4531f' },
@@ -27,7 +30,7 @@ interface Props {
   startTab?: Tab
 }
 
-export type SettingsTab = 'appearance' | 'reading' | 'library' | 'data' | 'about'
+export type SettingsTab = 'appearance' | 'reading' | 'library' | 'data' | 'phone' | 'about'
 type Tab = SettingsTab
 /** The tab shown last, for as long as the app runs. */
 let lastTab: Tab = 'appearance'
@@ -36,8 +39,11 @@ const TABS: [Tab, string][] = [
   ['reading', 'Đọc'],
   ['library', 'Thư viện'],
   ['data', 'Dữ liệu'],
+  ['phone', 'Điện thoại'],
   ['about', 'Cập nhật']
 ]
+/** On a phone, only the look and reading settings (kept on the phone) are offered. */
+const tabsHere = (): [Tab, string][] => (isWeb ? TABS.filter(([k]) => k === 'appearance' || k === 'reading') : TABS)
 
 export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFolders, onRemoveFolder, appInfo, lib, startTab }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -89,7 +95,7 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
       </header>
       <div className="settings-main">
       <nav className="settings-tabs" role="tablist" aria-label={t('Nhóm cài đặt')}>
-        {TABS.map(([id, label]) => (
+        {tabsHere().map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
             {t(label)}
             {id === 'data' && (lib?.recovery.length ?? 0) > 0 && <span className="tab-dot" aria-label={t('cần xử lý')} />}
@@ -356,6 +362,7 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
           {lib && <TagsSection lib={lib} onError={reportError} onInfo={reportInfo} />}
         </>
       )}
+      {tab === 'phone' && <PhoneSection />}
       {tab === 'about' && (
         <>
         <section>
@@ -656,5 +663,101 @@ function CaptureShortcutWarning({ on }: { on: boolean }) {
     <p className="name-error" role="alert">
       {t('Ctrl+Shift+Space đang được một chương trình khác dùng (ví dụ VS Code hoặc bộ gõ), nên ghi nhanh chưa chạy. Tắt phím đó ở chương trình kia rồi tắt / bật lại ở đây.')}
     </p>
+  )
+}
+
+/**
+ * "Mở trên điện thoại": the app serves itself to a browser on the same Wi-Fi (or Tailscale).
+ * The link carries a secret; the QR code is the easy way to get it onto the phone.
+ */
+function PhoneSection() {
+  const [status, setStatus] = useState<WebStatus | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState('')
+  useEffect(() => {
+    window.api.webStatus().then(setStatus).catch((err) => setError(errorMessage(err)))
+  }, [])
+  const url = status?.urls[0] ?? ''
+  useEffect(() => {
+    if (!url) return setQr(null)
+    QRCode.toDataURL(url, { margin: 1, width: 220, errorCorrectionLevel: 'M' })
+      .then(setQr)
+      .catch(() => setQr(null))
+  }, [url])
+  const run = async (fn: () => Promise<WebStatus>): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      setStatus(await fn())
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="phone-access">
+      <h3>{t('Mở trên điện thoại')}</h3>
+      <p className="hint">
+        {t('Đọc tài liệu, highlight, ôn thẻ và ghi nhanh từ trình duyệt trên điện thoại (Safari, Chrome), ngay trên dữ liệu của máy này: không cần đồng bộ, không gửi lên mạng. Máy tính phải đang bật và mở Study Docs; điện thoại dùng chung Wi-Fi (hoặc cài Tailscale trên cả hai máy để dùng ở ngoài). Lần đầu bật, Windows có thể hỏi có cho Study Docs dùng mạng không: chọn Cho phép.')}
+      </p>
+      <Row label={t('Cho điện thoại mở app này')}>
+        <Segmented
+          value={status?.on ? 'on' : 'off'}
+          options={[
+            ['on', t('Bật')],
+            ['off', t('Tắt')]
+          ]}
+          onChange={(v) => !busy && void run(() => window.api.setWebAccess(v === 'on'))}
+        />
+      </Row>
+      {status?.error && (
+        <p className="name-error" role="alert">
+          {status.error}
+        </p>
+      )}
+      {error && (
+        <p className="name-error" role="alert">
+          {error}
+        </p>
+      )}
+      {status?.on && status.running && (
+        <>
+          {status.urls.length === 0 ? (
+            <p className="hint">{t('Máy này chưa kết nối mạng nào (Wi-Fi, dây mạng).')}</p>
+          ) : (
+            <div className="phone-qr">
+              {qr && <img src={qr} alt={t('Mã QR để mở trên điện thoại')} width={220} height={220} />}
+              <div>
+                <p>{t('Quét mã này bằng camera của điện thoại, rồi mở liên kết. Trên iPhone: nút Chia sẻ → "Thêm vào Màn hình chính" để có biểu tượng như một app.')}</p>
+                {status.urls.map((u) => (
+                  <div key={u} className="phone-url">
+                    <code title={u}>{u.replace(/\/s\/[^/]+\/$/, '/s/••••/')}</code>
+                    <button
+                      className="btn small"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(u)
+                        setCopied(u)
+                      }}
+                    >
+                      {copied === u ? t('Đã chép') : t('Chép liên kết')}
+                    </button>
+                  </div>
+                ))}
+                {status.urls.length > 1 && <p className="hint">{t('Mỗi dòng là một mạng của máy này; địa chỉ 100.x.x.x là Tailscale.')}</p>}
+              </div>
+            </div>
+          )}
+          <Row label={t('Ai có liên kết này đều mở được thư viện của bạn')}>
+            <button className="btn small" disabled={busy} onClick={() => void run(() => window.api.newWebSecret())}>
+              {t('Đổi mã (liên kết cũ hết dùng được)')}
+            </button>
+          </Row>
+          <p className="hint">{t('Đừng gửi liên kết này cho người khác, và tắt mục này khi dùng Wi-Fi công cộng. Trên điện thoại không chọn thư mục, sao lưu, xuất PDF hay đổi cài đặt của máy tính được.')}</p>
+        </>
+      )}
+    </section>
   )
 }

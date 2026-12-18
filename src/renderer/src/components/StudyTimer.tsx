@@ -140,8 +140,9 @@ export default function StudyTimer({ docPath, onError }: { docPath: string | nul
       </div>
     )
   }
-  const left = st.pausedLeft ?? st.endsAt - now
   const total = (st.phase === 'focus' ? st.preset[0] : st.preset[1]) * 60_000
+  // `now` ticks once a second, so right after a start it can be a moment before the start.
+  const left = Math.min(total, st.pausedLeft ?? st.endsAt - now)
   return (
     <div className={`study-timer ${st.phase}`} style={{ '--timer-done': `${Math.min(100, Math.max(0, (1 - left / total) * 100))}%` } as React.CSSProperties}>
       <span className="timer-label">{st.phase === 'focus' ? (docPath ? t('Đang học') : t('Đang học (chưa mở bài)')) : t('Nghỉ')}</span>

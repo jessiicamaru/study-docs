@@ -32,6 +32,7 @@ import { scanMarkdown, setTodoDone, type MdScan } from '../shared/md-scan'
 import type { ScannedNote } from '../shared/types'
 import { cleanReview, GRADES, schedule, type Grade, type ReviewState } from '../shared/srs'
 import { StudyStatsStore } from './study-stats-store'
+import { localAddresses, newSecret, WebServer, type Handler } from './web-server'
 import { appendText, CAPTURE_SHORTCUT, captureEntry, INBOX_FILE, inboxHeader } from './quick-capture'
 import { cleanStats, emptyStats, type StudyStats } from '../shared/study-stats'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow, startAutoUpdate } from './updater'
@@ -52,6 +53,20 @@ try {
 } catch {
   // no settings yet
 }
+
+// Every ipcMain.handle is also kept here, so a phone's browser can call the same functions
+// (see web-server.ts). Done before any handler is registered.
+const handlers = new Map<string, Handler>()
+{
+  const register = ipcMain.handle.bind(ipcMain)
+  ipcMain.handle = ((channel: string, fn: Handler) => {
+    handlers.set(channel, fn)
+    return register(channel, fn as Parameters<typeof register>[1])
+  }) as typeof ipcMain.handle
+}
+let webServer: WebServer | null = null
+/** Serves doc://library/<id>; set once the protocol is registered (used by the web server). */
+let serveDocFn: ((request: Request) => Promise<Response>) | null = null
 
 // Documents are served as doc://library/<root key>/<path inside that folder>. A "standard" scheme means
 // relative links inside an HTML document (images, other pages) resolve normally.
@@ -287,7 +302,9 @@ function storeFor(rootKey: string, store: string): MetaStore | NotesStore {
 const storeOfBackup = (file: string): 'meta' | 'notes' => (String(file).startsWith('notes.') ? 'notes' : 'meta')
 
 async function pushSnapshot(): Promise<void> {
-  win?.webContents.send('library:changed', await snapshot())
+  const snap = await snapshot()
+  win?.webContents.send('library:changed', snap)
+  webServer?.broadcast('library:changed', snap)
   openPendingFile()
 }
 
@@ -1326,6 +1343,7 @@ async function fetchSubscription(id: string): Promise<void> {
 async function refreshSubscriptions(): Promise<void> {
   for (const s of calendar?.subscriptions() ?? []) await fetchSubscription(s.id)
   win?.webContents.send('calendar:changed')
+  webServer?.broadcast('calendar:changed')
 }
 
 // ---------- reminders ----------
@@ -2172,6 +2190,20 @@ function registerIpc(): void {
   ipcMain.handle('capture:save', (_e, text: unknown) => saveCapture(String(text ?? '').slice(0, 20000)))
   ipcMain.on('capture:hide', () => captureWin?.hide())
   ipcMain.handle('capture:status', () => captureState)
+  ipcMain.handle('web:status', () => webStatus())
+  ipcMain.handle('web:set', async (_e, on: unknown) => {
+    webAccess.on = on === true
+    await saveWebAccess()
+    await applyWebAccess()
+    return webStatus()
+  })
+  // A new secret: links and QR codes given out before stop working.
+  ipcMain.handle('web:newSecret', async () => {
+    webAccess.secret = newSecret()
+    await saveWebAccess()
+    await applyWebAccess()
+    return webStatus()
+  })
   ipcMain.handle('study:get', () => studyStats?.get() ?? emptyStats())
   ipcMain.handle('study:addTime', async (_e, id: string, seconds: number) => {
     if (!locate(String(id))) return studyStats?.get() ?? emptyStats()
@@ -2429,6 +2461,64 @@ function registerIpc(): void {
       throw err
     }
   })
+}
+
+// ---------- open on a phone (web-server.ts) ----------
+
+interface WebAccess {
+  on: boolean
+  port: number
+  secret: string
+}
+const WEB_PORT = 4321
+const webAccessFile = (): string => path.join(app.getPath('userData'), 'web-access.json')
+let webAccess: WebAccess = { on: false, port: WEB_PORT, secret: '' }
+let webError: string | null = null
+
+async function loadWebAccess(): Promise<void> {
+  try {
+    const raw = JSON.parse(await fs.readFile(webAccessFile(), 'utf8')) as Partial<WebAccess>
+    webAccess = {
+      on: raw.on === true,
+      port: Number.isInteger(raw.port) && raw.port! > 1023 && raw.port! < 65536 ? raw.port! : WEB_PORT,
+      secret: typeof raw.secret === 'string' && raw.secret.length >= 32 ? raw.secret : ''
+    }
+  } catch {
+    // Never turned on.
+  }
+}
+
+async function saveWebAccess(): Promise<void> {
+  await fs.writeFile(webAccessFile(), JSON.stringify(webAccess), 'utf8')
+}
+
+/** Starts or stops the server to match the setting. */
+async function applyWebAccess(): Promise<void> {
+  webError = null
+  if (!webAccess.on) {
+    await webServer?.stop()
+    return
+  }
+  if (!webAccess.secret) {
+    webAccess.secret = newSecret()
+    await saveWebAccess()
+  }
+  webServer ??= new WebServer({ handlers, serveDoc: (r) => (serveDocFn ? serveDocFn(r) : Promise.resolve(new Response('Not ready', { status: 503 }))), rendererDir: path.join(__dirname, '../renderer') })
+  try {
+    await webServer.start(webAccess.port, webAccess.secret, process.env.STUDYDOCS_WEB_HOST || undefined)
+  } catch (err) {
+    webError = (err as NodeJS.ErrnoException).code === 'EADDRINUSE' ? t('Cổng {0} đang được chương trình khác dùng.', { 0: webAccess.port }) : String(err instanceof Error ? err.message : err)
+  }
+}
+
+function webStatus(): { on: boolean; running: boolean; urls: string[]; error: string | null } {
+  const running = !!webServer?.running
+  return {
+    on: webAccess.on,
+    running,
+    urls: running ? localAddresses().map((ip) => `http://${ip}:${webAccess.port}/s/${webAccess.secret}/`) : [],
+    error: webError
+  }
 }
 
 // ---------- quick capture (Ctrl+Shift+Space from anywhere) ----------
@@ -2712,6 +2802,7 @@ if (!app.requestSingleInstanceLock()) {
         })
       })
     )
+    serveDocFn = (request) => serveDoc(request)
     async function serveDoc(request: Request): Promise<Response> {
       const target = parseDocUrl(request.url) // null for malformed URLs such as a stray "%"
       // Hidden files and folders (.git, old .docs-*.json...) are never served to a page.
@@ -2764,6 +2855,8 @@ if (!app.requestSingleInstanceLock()) {
     const startUi = await loadUiSettings()
     applySpellcheck(startUi.spellcheck)
     applyQuickCapture(startUi.captureShortcut)
+    await loadWebAccess()
+    void applyWebAccess()
     nativeTheme.themeSource = startUi.theme
     pageAccent = startUi.accent
     setLanguage(startUi.language)
@@ -2778,9 +2871,10 @@ if (!app.requestSingleInstanceLock()) {
     // same one). A dev or test run (node_modules\electron) gets its own, or Windows would give
     // the installed app the name and icon "Electron".
     app.setAppUserModelId(app.isPackaged ? 'local.studydocs.app' : 'local.studydocs.app.dev')
-    search = new SearchService(path.join(app.getPath('userData'), 'text-cache'), (status) =>
+    search = new SearchService(path.join(app.getPath('userData'), 'text-cache'), (status) => {
       win?.webContents.send('search:status', status)
-    )
+      webServer?.broadcast('search:status', status)
+    })
 
     // Show the window right away; folders are scanned in the background and appear as they finish.
     createWindow()
@@ -2818,7 +2912,10 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => app.quit())
-  app.on('will-quit', () => globalShortcut.unregisterAll())
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+    void webServer?.stop()
+  })
   // Keep what was learned about the files for the next start.
   app.on('before-quit', () => scanCache?.saveSync())
 }

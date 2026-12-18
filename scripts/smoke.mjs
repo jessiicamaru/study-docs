@@ -136,6 +136,9 @@ function check(ok, label) {
 // The checks below read the Vietnamese texts; a new install would follow the language of Windows.
 mkdirSync(userData, { recursive: true })
 writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ ui: { language: 'vi' } }))
+// "Open on a phone" (step 61) on a port of its own, so it never meets a running Study Docs.
+const webPort = 41000 + Math.floor(Math.random() * 9000)
+writeFileSync(path.join(userData, 'web-access.json'), JSON.stringify({ on: false, port: webPort, secret: '' }))
 mkdirSync(dataDir(library), { recursive: true })
 writeFileSync(metaFile, '{ "version": 1, "docs": { <<<<<<< HEAD')
 
@@ -149,6 +152,8 @@ const app = await electron.launch({
     STUDYDOCS_DEBUG: '1',
     DOCS_LIBRARY: [library, notes].join(path.delimiter),
     STUDYDOCS_USER_DATA: userData,
+    // The phone server listens on this PC only, so Windows never asks about the firewall.
+    STUDYDOCS_WEB_HOST: '127.0.0.1',
     // --offscreen: windows open off the screen and never take the focus (scripts/smoke-offscreen.cjs).
     ...(process.argv.includes('--offscreen')
       ? { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${path.join(projectRoot, 'scripts', 'smoke-offscreen.cjs')}"`.trim() }
@@ -970,7 +975,7 @@ try {
     const d = document.querySelector('dialog.settings')
     return d.scrollHeight - d.clientHeight
   })
-  check(tabs.length === 5 && dialogScroll <= 1, `settings are split into tabs (${tabs.join(', ')}); the dialog itself never scrolls`)
+  check(tabs.length === 6 && dialogScroll <= 1, `settings are split into tabs (${tabs.join(', ')}); the dialog itself never scrolls`)
   await settingsTab('Thư viện')
   await page.click('dialog.settings .setting-row:has-text("File ảnh") >> text=Ẩn')
   await page.waitForFunction(() => ![...document.querySelectorAll('.doc-list .row.doc')].some((r) => r.textContent.includes('Sơ đồ CQRS')))
@@ -2898,6 +2903,53 @@ try {
   check(true, 'the inbox shows in the list')
   const captureStatus = await page.evaluate(async () => ({ ui: (await window.api.getUiSettings()).captureShortcut, ...(await window.api.quickCaptureStatus()) }))
   check(captureStatus.ui === false && !captureStatus.on && !captureStatus.registered, 'the global shortcut is off until turned on in Settings')
+
+  // 61. Open on a phone: the app served to a browser, with window.api over HTTP.
+  console.log('61. open on a phone')
+  const webOn = await page.evaluate(() => window.api.setWebAccess(true))
+  check(webOn.on && webOn.running && webOn.urls.length > 0 && webOn.urls.every((u) => /^http:\/\/[\d.]+:\d+\/s\/[\w-]{40,}\/$/.test(u)), 'the server starts and gives links with a secret')
+  const phoneUrl = webOn.urls[0].replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${webPort}`)
+  check((await fetch(`http://127.0.0.1:${webPort}/`)).status === 404 && (await fetch(phoneUrl.replace(/\/s\/[^/]+/, '/s/wrong'))).status === 404, 'nothing is served without the secret')
+  const [phone] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ BrowserWindow }, url) => {
+      const w = new BrowserWindow({ width: 390, height: 844 })
+      void w.loadURL(url)
+    }, phoneUrl)
+  ])
+  const phoneErrors = []
+  phone.on('pageerror', (e) => phoneErrors.push(String(e)))
+  phone.on('console', (m) => m.type() === 'error' && !m.location().url.includes('/doc/') && phoneErrors.push(m.text()))
+  await phone.waitForSelector('.app', { timeout: 20000 })
+  check(await phone.evaluate(() => document.documentElement.classList.contains('web') && typeof window.api.getLibrary === 'function'), 'the phone page gets window.api over HTTP')
+  await phone.waitForSelector('.side-rail')
+  check(!(await phone.locator('.app > .sidebar').isVisible()), 'on a phone the sidebar starts tucked away')
+  await phone.click('.side-rail .icon-btn >> nth=0')
+  await phone.waitForSelector('.drawer-backdrop')
+  await phone.click('.doc-list .row.doc >> text=Hộp thư')
+  await phone.waitForSelector('.markdown h1', { timeout: 15000 }).catch(async (err) => {
+    await phone.screenshot({ path: shot('61-phone-error') }).catch(() => {})
+    console.error('--- phone page:', (await phone.evaluate(() => document.body.innerText.slice(0, 600)).catch(() => '')).replace(/\n+/g, ' | '))
+    console.error('--- phone errors:', phoneErrors.join(' | '))
+    throw err
+  })
+  check(!(await phone.locator('.drawer-backdrop').count()), 'opening a document closes the drawer')
+  check((await phone.textContent('.markdown h1')).includes('Hộp thư'), 'a Markdown note opens on the phone')
+  await phone.screenshot({ path: shot('61-phone') })
+  const blocked = await phone.evaluate(() => window.api.addFolders().then(() => 'ok', (e) => String(e.message)))
+  check(blocked !== 'ok', `PC-only actions are refused on the phone (${blocked})`)
+  // Events reach the phone: a quick note saved on the PC refreshes the phone's library.
+  const heard = phone.evaluate(() => new Promise((resolve) => { const off = window.api.onLibraryChanged(() => { off(); resolve(true) }); setTimeout(() => resolve(false), 10000) }))
+  await phone.waitForTimeout(300)
+  await page.evaluate(() => window.api.captureSave('Ghi từ máy tính'))
+  check(await heard, 'changes on the PC reach the phone')
+  await phone.evaluate(() => window.api.captureSave('Ghi từ điện thoại'))
+  check(read('Hộp thư.md').includes('— Ghi từ điện thoại'), 'a quick note from the phone lands in the inbox on the PC')
+  check(phoneErrors.length === 0, `no errors on the phone page${phoneErrors.length ? ': ' + phoneErrors.join(' | ') : ''}`)
+  await phone.close()
+  const webOff = await page.evaluate(() => window.api.setWebAccess(false))
+  check(!webOff.running && (await fetch(phoneUrl).then(() => 'answered', () => 'closed')) === 'closed', 'turning it off stops the server')
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

@@ -292,6 +292,11 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
   padding: 8px 16px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-faint);
 }
 .update-progress { color: var(--st-learning); }
+.phone-qr { display: flex; gap: 18px; align-items: flex-start; margin: 10px 0 14px; }
+.phone-qr img { flex: none; border-radius: 10px; background: #fff; padding: 6px; image-rendering: pixelated; }
+.phone-qr p { margin: 0 0 10px; font-size: 13px; color: var(--ink-soft); line-height: 1.5; }
+.phone-url { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.phone-url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--bg); }
 .capture { height: 100vh; display: flex; flex-direction: column; padding: 12px 14px 8px; box-sizing: border-box; background: var(--paper); border: 1px solid var(--accent); }
 .capture textarea { flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.5; }
 .capture-foot { font-size: 11.5px; color: var(--ink-faint); padding-top: 6px; border-top: 1px solid var(--line); }
@@ -1386,3 +1391,39 @@ input.sheet-goto { width: 80px; border: 1px solid var(--accent); outline: none; 
 .bookmark-remove { flex: none; border: none; background: none; color: var(--ink-faint); font-size: 15px; padding: 6px 8px; border-radius: 6px; opacity: 0; cursor: pointer; }
 .bookmark-item:hover .bookmark-remove { opacity: 1; }
 .bookmark-remove:hover { color: #c24a4a; }
+
+/* Phone-sized screens (the app opened on a phone, see Settings → Điện thoại). */
+.drawer-backdrop { display: none; }
+@media (max-width: 760px) {
+  html, body, #root { height: 100dvh; }
+  .app, .app.sidebar-hidden { grid-template-columns: 1fr; height: 100dvh; }
+  .app.sidebar-hidden { grid-template-rows: auto 1fr; }
+  .app > .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 60; width: min(88vw, 360px);
+    padding-top: env(safe-area-inset-top); box-shadow: 0 0 40px rgba(0, 0, 0, .35);
+  }
+  .drawer-backdrop { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .35); }
+  .side-rail {
+    flex-direction: row; justify-content: flex-start; padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    border-right: none; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .doc-header { padding: 8px 12px 6px; }
+  .doc-heading h1 { font-size: 16px; }
+  .doc-path { display: none; }
+  .doc-controls { gap: 6px; margin-top: 6px; }
+  .doc-body.split { grid-template-columns: 1fr; }
+  /* The outline / notes panel comes up from the bottom over the page. */
+  .doc-body.with-outline { display: flex !important; }
+  .doc-body.with-outline > .panel-resizer { display: none; }
+  .doc-body.with-outline > .pane { flex: 1; min-width: 0; }
+  .doc-body.with-outline > .outline {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; max-height: 55%; overflow-y: auto;
+    border-radius: 16px 16px 0 0; border-left: none; box-shadow: 0 -10px 30px rgba(0, 0, 0, .25);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tag-input { display: none; }
+  .stat-tiles { grid-template-columns: repeat(2, 1fr); }
+  .phone-qr { flex-direction: column; }
+  /* iPhone zooms into fields with text under 16px. */
+  input, textarea, select { font-size: 16px !important; }
+}

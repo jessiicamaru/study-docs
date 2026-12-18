@@ -5,6 +5,13 @@ import type { MdScan } from './md-scan'
 import type { Grade, ReviewState } from './srs'
 import type { StudyStats } from './study-stats'
 
+export interface WebStatus {
+  on: boolean
+  running: boolean
+  urls: string[]
+  error: string | null
+}
+
 /** What a Markdown note says (links, tasks, cards), and how its cards were reviewed. */
 export type ScannedNote = MdScan & { clozeReviews?: Record<string, ReviewState> }
 
@@ -364,6 +371,11 @@ export interface DocsApi {
   captureHide(): void
   /** Whether quick capture is on, and whether its shortcut could be had (another app may hold it). */
   quickCaptureStatus(): Promise<{ on: boolean; registered: boolean }>
+  /** "Open on a phone": whether it is on and running, and the links (with the secret) to open. */
+  webStatus(): Promise<WebStatus>
+  setWebAccess(on: boolean): Promise<WebStatus>
+  /** A new secret: links given out before stop working. */
+  newWebSecret(): Promise<WebStatus>
   /** The quick capture window was shown again; returns a function that stops listening. */
   onCaptureShow(cb: () => void): () => void
   /** Adds time studied on a document (today). */
