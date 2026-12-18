@@ -18,15 +18,17 @@ import CalendarView, { type CalendarFocus } from './components/CalendarView'
 import AllNotesView from './components/AllNotesView'
 import TodayView from './components/TodayView'
 import TodosView from './components/TodosView'
+import ReviewView from './components/ReviewView'
 import type { CalDocRef } from '../../shared/calendar'
 
 export type StatusFilter = StudyStatus | 'all'
 
 /** Shared empty list, so documents without notes don't get a new array (and a redraw) on every render. */
+const NO_HISTORY = { canBack: false, canForward: false }
 const NO_NOTES: Annotation[] = []
 
 /** Where to scroll inside the open document. `n` changes on every jump so the same #hash can be reused. */
-type View = 'docs' | 'calendar' | 'notes' | 'today' | 'todos'
+type View = 'docs' | 'calendar' | 'notes' | 'today' | 'todos' | 'review'
 
 /** A highlight to show in the document that has just been opened (n: asked again). */
 export interface AnnotationTarget {
@@ -232,17 +234,34 @@ export default function App() {
   setCurrentUi(ui)
   const saveUiTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   // Closing the window with unsaved edits: the main process asks what to do.
-  const setDirty = useCallback((dirty: boolean) => {
-    dirtyRef.current = dirty
-    setUnsaved(dirty)
-    window.api.setUnsaved(dirty)
-    window.onbeforeunload = dirty
+  // The document shown on the right (two side by side) has its own unsaved state.
+  const sideDirtyRef = useRef(false)
+  const sidePathRef = useRef<string | null>(null)
+  const syncUnsaved = useCallback(() => {
+    const any = dirtyRef.current || sideDirtyRef.current
+    window.api.setUnsaved(any)
+    window.onbeforeunload = any
       ? (e) => {
           e.preventDefault()
           e.returnValue = false
         }
       : null
   }, [])
+  const setDirty = useCallback(
+    (dirty: boolean) => {
+      dirtyRef.current = dirty
+      setUnsaved(dirty)
+      syncUnsaved()
+    },
+    [syncUnsaved]
+  )
+  const setSideDirty = useCallback(
+    (dirty: boolean) => {
+      sideDirtyRef.current = dirty
+      syncUnsaved()
+    },
+    [syncUnsaved]
+  )
 
   const languageRef = useRef(ui.language)
   languageRef.current = ui.language
@@ -289,6 +308,10 @@ export default function App() {
   /** Opens a document; returns false if you chose to stay because of unsaved edits. */
   const openDoc = useCallback(
     async (path: string, hash = '', fromHistory = false, newTab = false): Promise<boolean> => {
+      if (path === sidePathRef.current && sideDirtyRef.current) {
+        inform(t('Bài này đang được sửa ở bên cạnh. Hãy lưu nó trước.'))
+        return false
+      }
       if (dirtyRef.current && path !== selected) {
         const yes = await confirmDialog({
           message: t('Bài đang mở có thay đổi chưa lưu. Chuyển bài và bỏ các thay đổi đó?'),
@@ -576,6 +599,83 @@ export default function App() {
 
   const current = docs.find((d) => d.path === selected) ?? null
 
+  // ---------- two documents side by side ----------
+  const [side, setSide] = useState<string | null>(() => loadLocal<string | null>('split:doc', null))
+  useEffect(() => saveLocal('split:doc', side), [side])
+  sidePathRef.current = side
+  const sideDoc = (side && side !== current?.path && (lib?.docs ?? []).find((d) => d.path === side)) || null
+  const [activePane, setActivePane] = useState<'main' | 'side'>('main')
+  const [splitRatio, setSplitRatio] = useState(() => Math.min(0.8, Math.max(0.2, Number(loadLocal('split:ratio', 0.5)) || 0.5)))
+  const [sideScroll, setSideScroll] = useState<ScrollTarget>({ hash: '', n: 0 })
+  const okToLeaveSide = useCallback(async (): Promise<boolean> => {
+    if (!sideDirtyRef.current) return true
+    const yes = await confirmDialog({
+      message: t('Bài bên cạnh có thay đổi chưa lưu. Bỏ các thay đổi đó?'),
+      ok: t('Bỏ thay đổi'),
+      cancel: t('Ở lại'),
+      danger: true
+    })
+    if (yes) setSideDirty(false)
+    return yes
+  }, [setSideDirty])
+  const openBeside = async (path: string, hash = ''): Promise<void> => {
+    if (path === selected) return inform(t('Bài này đang mở ở bên trái.'))
+    if (path !== side && !(await okToLeaveSide())) return
+    setSide(path)
+    setSideScroll((s) => ({ hash, n: s.n + 1 }))
+    setActivePane('side')
+    if (view !== 'docs') changeView('docs')
+    window.api
+      .markOpened(path)
+      .then((recent) => setLib((l) => l && { ...l, recent }))
+      .catch(notify)
+  }
+  const openBesideRef = useRef(openBeside)
+  openBesideRef.current = openBeside
+  const closeSide = async (): Promise<void> => {
+    if (!(await okToLeaveSide())) return
+    setSide(null)
+    setActivePane('main')
+  }
+  const swapSides = async (): Promise<void> => {
+    if (!side || !selected) return
+    if (dirtyRef.current || sideDirtyRef.current) return inform(t('Hãy lưu hoặc bỏ thay đổi trước khi đổi chỗ hai bài.'))
+    const left = selected
+    if (await openDoc(side)) setSide(left)
+  }
+  // Clicking into a page shown in a frame (HTML, a book) does not reach this document: the
+  // window loses focus to the frame instead, which tells which pane is in use.
+  useEffect(() => {
+    const onBlur = (): void => {
+      setTimeout(() => {
+        const el = document.activeElement
+        if (el?.tagName === 'IFRAME' && el.closest('.doc-pane')) setActivePane(el.closest('.doc-pane.side') ? 'side' : 'main')
+      })
+    }
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+  }, [])
+  const splitRef = useRef<HTMLDivElement>(null)
+  const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    const box = splitRef.current!.getBoundingClientRect()
+    let ratio = splitRatio
+    const move = (ev: PointerEvent): void => {
+      ratio = Math.min(0.8, Math.max(0.2, (ev.clientX - box.left) / box.width))
+      setSplitRatio(ratio)
+    }
+    const up = (): void => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      saveLocal('split:ratio', ratio)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+  }
+
   // ---------- files: new note, new folder, rename, move, Recycle Bin ----------
 
   /** The open document is inside `id` (a document, or a folder and everything below it). */
@@ -612,18 +712,24 @@ export default function App() {
   const files: FileActions = useMemo(
     () => ({
       newNote: (folderId) =>
-        setNameDialog({
-          title: t('Bài mới'),
-          fields: [{ label: t('Tên bài'), value: '', placeholder: t('Ví dụ: Bài 3 - TCP và UDP') }],
-          kind: ui.newNoteKind,
-          okLabel: t('Tạo'),
-          onSubmit: async ([name], kind) => {
-            const id = await window.api.newNote(folderId, name, kind)
-            if (kind !== ui.newNoteKind) changeUi({ ...ui, newNoteKind: kind })
-            requestWriting(id)
-            await openDoc(id)
-          }
-        }),
+        void window.api
+          .templates()
+          .catch(() => [])
+          .then((templates) =>
+            setNameDialog({
+              title: t('Bài mới'),
+              fields: [{ label: t('Tên bài'), value: '', placeholder: t('Ví dụ: Bài 3 - TCP và UDP') }],
+              kind: ui.newNoteKind,
+              templates,
+              okLabel: t('Tạo'),
+              onSubmit: async ([name], kind, template) => {
+                const id = await window.api.newNote(folderId, name, kind, template)
+                if (!template && kind !== ui.newNoteKind) changeUi({ ...ui, newNoteKind: kind })
+                requestWriting(id)
+                await openDoc(id)
+              }
+            })
+          ),
       newFolder: (folderId) =>
         setNameDialog({
           title: t('Thư mục mới'),
@@ -662,6 +768,7 @@ export default function App() {
           notify(err)
         }
       },
+      openBeside: (id) => void openBesideRef.current(id),
       trash: async (id, isFolder, name) => {
         const yes = await confirmDialog({
           message: isFolder ? t('Chuyển thư mục "{0}" và mọi file trong đó vào Thùng rác?', { 0: name }) : t('Chuyển "{0}" vào Thùng rác?', { 0: name }),
@@ -694,7 +801,7 @@ export default function App() {
 
   /** Shows the calendar or "All notes"; a document with unsaved edits asks first (it is closed). */
   const showPage = useCallback(
-    async (page: 'calendar' | 'notes' | 'today' | 'todos', focus?: Omit<CalendarFocus, 'n'>) => {
+    async (page: 'calendar' | 'notes' | 'today' | 'todos' | 'review', focus?: Omit<CalendarFocus, 'n'>) => {
       if (dirtyRef.current) {
         const yes = await confirmDialog({
           message:
@@ -704,7 +811,9 @@ export default function App() {
                 ? t('Bài đang mở có thay đổi chưa lưu. Mở trang ghi chú và bỏ các thay đổi đó?')
                 : page === 'todos'
                   ? t('Bài đang mở có thay đổi chưa lưu. Mở trang việc cần làm và bỏ các thay đổi đó?')
-                  : t('Bài đang mở có thay đổi chưa lưu. Mở trang Hôm nay và bỏ các thay đổi đó?'),
+                  : page === 'review'
+                    ? t('Bài đang mở có thay đổi chưa lưu. Bắt đầu ôn tập và bỏ các thay đổi đó?')
+                    : t('Bài đang mở có thay đổi chưa lưu. Mở trang Hôm nay và bỏ các thay đổi đó?'),
           ok: t('Bỏ thay đổi'),
           cancel: t('Ở lại'),
           danger: true
@@ -817,10 +926,20 @@ export default function App() {
             onClose={(id) => void closeTab(id)}
             onReorder={setTabs}
             onOpenInNewTab={(id) => void openDoc(id, '', false, true)}
+            onOpenBeside={(id) => void openBeside(id)}
           />
         )}
         {view === 'calendar' ? (
           <CalendarView docs={docs} roots={lib?.roots ?? []} focus={calendarFocus} onOpenDoc={(id) => void openDoc(id)} onError={notify} onInfo={inform} />
+        ) : view === 'review' ? (
+          <ReviewView
+            docs={lib?.docs ?? []}
+            notes={lib?.notes ?? {}}
+            onReviewed={(path, items) => setLib((l) => l && { ...l, notes: { ...l.notes, [path]: items } })}
+            onOpenAnnotation={(path, id) => void openAnnotation(path, id)}
+            onClose={() => changeView('today')}
+            onError={notify}
+          />
         ) : view === 'todos' ? (
           <TodosView docs={lib?.docs ?? []} onOpen={(id) => void openDoc(id)} onError={notify} />
         ) : view === 'today' || (!current && (lib?.roots.length ?? 0) > 0 && docs.length > 0) ? (
@@ -833,11 +952,18 @@ export default function App() {
             onOpenAnnotation={(path, id) => void openAnnotation(path, id)}
             onOpenCalendar={(focus) => void showCalendar(focus)}
             onSetStatus={(path, status) => updateMeta(path, { status })}
+            onStartReview={() => void showPage('review')}
             onError={notify}
           />
         ) : view === 'notes' ? (
-          <AllNotesView docs={docs} notes={lib?.notes ?? {}} meta={meta} onOpen={(path, id) => void openAnnotation(path, id)} onError={notify} onInfo={inform} />
+          <AllNotesView docs={docs} notes={lib?.notes ?? {}} meta={meta} onOpen={(path, id) => void openAnnotation(path, id)} onStartReview={() => void showPage('review')} onError={notify} onInfo={inform} />
         ) : current ? (
+          <div className={`split ${sideDoc ? 'two' : ''}`} ref={splitRef} style={sideDoc ? ({ '--split': splitRatio } as React.CSSProperties) : undefined}>
+          <div
+            className={`doc-pane ${!sideDoc || activePane === 'main' ? 'pane-active' : ''}`}
+            onPointerDownCapture={() => setActivePane('main')}
+            onFocusCapture={() => setActivePane('main')}
+          >
           <DocView
             key={current.path}
             doc={current}
@@ -861,6 +987,51 @@ export default function App() {
             onOpenCalendar={(ref: CalDocRef) => void showCalendar({ date: ref.start, uid: ref.uid, rid: ref.at })}
             rootName={(lib?.roots.length ?? 0) > 1 ? (lib?.roots.find((r) => r.key === current.root)?.name ?? null) : null}
           />
+          </div>
+          {sideDoc && (
+            <>
+              <div className="split-handle" role="separator" aria-orientation="vertical" title={t('Kéo để đổi độ rộng hai bên')} onPointerDown={startSplitDrag} />
+              <div
+                className={`doc-pane side ${activePane === 'side' ? 'pane-active' : ''}`}
+                onPointerDownCapture={() => setActivePane('side')}
+                onFocusCapture={() => setActivePane('side')}
+              >
+                <div className="side-bar">
+                  <span className="side-bar-title">{t('Bên cạnh')}</span>
+                  <button className="btn small" onClick={() => void swapSides()} title={t('Đưa bài này sang trái (thành bài chính)')}>
+                    ⇄ {t('Đổi chỗ')}
+                  </button>
+                  <button className="icon-btn" aria-label={t('Đóng bài bên cạnh')} title={t('Đóng bài bên cạnh')} onClick={() => void closeSide()}>
+                    ×
+                  </button>
+                </div>
+                <DocView
+                  key={`side:${sideDoc.path}`}
+                  doc={sideDoc}
+                  meta={metaOf(meta, sideDoc.path)}
+                  allDocs={docs}
+                  allTags={allTags}
+                  scrollTarget={sideScroll}
+                  annotationTarget={annotationTarget?.path === sideDoc.path ? annotationTarget : null}
+                  onUpdateMeta={(patch) => updateMeta(sideDoc.path, patch)}
+                  onOpenDoc={(path, hash) => void openBeside(path, hash)}
+                  onError={notify}
+                  onInfo={inform}
+                  onDirtyChange={setSideDirty}
+                  onShortcut={runShortcut}
+                  history={NO_HISTORY}
+                  onHistory={() => {}}
+                  annotations={lib?.notes[sideDoc.path] ?? NO_NOTES}
+                  onAnnotationsChange={(items) => setLib((l) => l && { ...l, notes: { ...l.notes, [sideDoc.path]: items } })}
+                  docNote={lib?.docNotes[sideDoc.path] ?? ''}
+                  onDocNoteChange={(text) => setLib((l) => l && { ...l, docNotes: { ...l.docNotes, [sideDoc.path]: text } })}
+                  onOpenCalendar={(ref: CalDocRef) => void showCalendar({ date: ref.start, uid: ref.uid, rid: ref.at })}
+                  rootName={(lib?.roots.length ?? 0) > 1 ? (lib?.roots.find((r) => r.key === sideDoc.root)?.name ?? null) : null}
+                />
+              </div>
+            </>
+          )}
+          </div>
         ) : (
           <Welcome hasLibrary={(lib?.roots.length ?? 0) > 0} docs={docs} recent={lib?.recent ?? {}} onChoose={addFolders} onOpenFiles={openFiles} onOpen={openDoc} />
         )}

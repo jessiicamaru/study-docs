@@ -14,7 +14,12 @@ export interface FileActions {
   rename: (id: string, isFolder: boolean, name: string) => void
   move: (id: string, isFolder: boolean, targetFolderId: string) => void
   trash: (id: string, isFolder: boolean, name: string) => void
+  /** Shows a document next to the one open (two side by side). */
+  openBeside: (id: string) => void
 }
+
+/** Set by the sidebar: Alt+click on a document row opens it beside the open one. */
+const openBesideRef: { current: ((id: string) => void) | null } = { current: null }
 
 /** What was right-clicked: a folder (by its tree id) or a document. */
 type MenuItem = { kind: 'folder'; id: string; name: string; isRoot: boolean } | { kind: 'doc'; doc: DocEntry }
@@ -76,6 +81,7 @@ export default function Sidebar(props: Props) {
   const { lib, docs, hits, query, onQuery, selected, onOpen } = props
   const allDocs = lib?.docs ?? []
   const meta = lib?.meta ?? {}
+  openBesideRef.current = props.files.openBeside
   // Workspace folders; the folders of loose files only show in the "File lẻ" group.
   const roots = (lib?.roots ?? []).filter((r) => !r.loose)
   const autoName = roots.length === 0 ? t('Chưa có thư mục') : roots.length === 1 ? roots[0].name : t('Workspace · {0} thư mục', { 0: roots.length })
@@ -594,6 +600,10 @@ function TreeMenu({
     <div ref={ref} className="popover menu tree-menu" role="menu" style={{ left: target.x, top: target.y }}>
       {target.kind === 'doc' && (
         <>
+          <button role="menuitem" onClick={run(() => files.openBeside(target.doc.path))}>
+            {t('Mở bên cạnh bài đang xem')}
+            <kbd>Alt+click</kbd>
+          </button>
           <button role="menuitem" onClick={run(() => onPin(target.doc.path, !pinned))}>
             {pinned ? t('Bỏ ghim') : t('Ghim lên đầu danh sách')}
           </button>
@@ -649,8 +659,8 @@ function DocRow({
     <button
       className={`row doc ${selected ? 'selected' : ''}`}
       style={{ paddingLeft: 10 + depth * 14 + 14 }}
-      // Ctrl+click or the middle button: in a new tab.
-      onClick={(e) => onOpen(doc.path, e.ctrlKey || e.metaKey)}
+      // Ctrl+click or the middle button: in a new tab. Alt+click: next to the open one.
+      onClick={(e) => (e.altKey ? openBesideRef.current?.(doc.path) : onOpen(doc.path, e.ctrlKey || e.metaKey))}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && onOpen(doc.path, true)}
       onContextMenu={onMenu}

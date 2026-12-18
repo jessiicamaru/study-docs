@@ -56,3 +56,44 @@ ${noteStyleBlock()}
 </html>
 `
 }
+
+// ---------- note templates ----------
+
+/** A template file: its name (without extension) and kind. */
+export interface NoteTemplate {
+  name: string
+  kind: NoteKind
+}
+
+const pad = (n: number): string => String(n).padStart(2, '0')
+
+/**
+ * Fills a template: {{title}}, {{date}} (17/12/2026), {{time}} (09:30), {{weekday}} (Thứ Năm),
+ * {{folder}} (the folder the note is created in). Unknown {{...}} are left as they are.
+ */
+export function fillTemplate(text: string, values: { title: string; folder: string; now: Date; lang?: string }): string {
+  const { now } = values
+  const date = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`
+  const weekday = now.toLocaleDateString(values.lang ?? 'vi-VN', { weekday: 'long' })
+  const fields: Record<string, string> = { title: values.title, date, time, weekday: weekday.charAt(0).toUpperCase() + weekday.slice(1), folder: values.folder }
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key: string) => fields[key.toLowerCase()] ?? all)
+}
+
+/** Templates put in the folder the first time it is made (the user can change or delete them). */
+export function defaultTemplates(): { file: string; text: string }[] {
+  return [
+    {
+      file: t('Ghi chép buổi học') + '.md',
+      text: t('# {{title}}\n\n*{{weekday}}, {{date}}*\n\n## Nội dung chính\n\n- \n\n## Ví dụ\n\n\n## Câu hỏi còn chưa rõ\n\n- [ ] \n\n## Tóm tắt (3 câu)\n\n')
+    },
+    {
+      file: t('Ôn thi') + '.md',
+      text: t('# {{title}}\n\n## Phạm vi thi\n\n- [ ] \n\n## Định nghĩa, công thức cần nhớ\n\n| Khái niệm | Ý chính |\n| --- | --- |\n|  |  |\n\n## Dạng bài hay gặp\n\n1. \n\n## Lỗi hay mắc\n\n- \n')
+    },
+    {
+      file: t('Đọc sách') + '.md',
+      text: t('# {{title}}\n\n- Tác giả: \n- Bắt đầu đọc: {{date}}\n\n## Ý chính từng chương\n\n\n## Trích dẫn hay\n\n> \n\n## Mình rút ra được gì\n\n')
+    }
+  ]
+}

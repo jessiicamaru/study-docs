@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { errorMessage } from '../lib/docs'
+import { errorMessage, loadLocal, saveLocal } from '../lib/docs'
 
 export interface NameField {
   label: string
@@ -18,14 +18,21 @@ export interface NameDialogOptions {
   kind?: 'md' | 'html'
   okLabel: string
   hint?: string
-  /** Throws to keep the dialog open with the message. */
-  onSubmit: (values: string[], kind: 'md' | 'html') => Promise<void>
+  /** Note templates to start from (new note); the last one picked is picked again. */
+  templates?: { name: string; kind: 'md' | 'html' }[]
+  /** Throws to keep the dialog open with the message. `template` is '' for a blank note. */
+  onSubmit: (values: string[], kind: 'md' | 'html', template: string) => Promise<void>
 }
 
 export default function NameDialog({ options, onClose }: { options: NameDialogOptions; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [values, setValues] = useState(() => options.fields.map((f) => f.value))
   const [kind, setKind] = useState<'md' | 'html'>(options.kind ?? 'md')
+  const [template, setTemplate] = useState(() => {
+    const last = loadLocal<string>('new-note:template', '')
+    return options.templates?.some((x) => x.name === last) ? last : ''
+  })
+  const picked = options.templates?.find((x) => x.name === template)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -42,7 +49,8 @@ export default function NameDialog({ options, onClose }: { options: NameDialogOp
     setBusy(true)
     setError(null)
     try {
-      await options.onSubmit(values, kind)
+      await options.onSubmit(values, picked?.kind ?? kind, picked?.name ?? '')
+      if (options.templates) saveLocal('new-note:template', picked?.name ?? '')
       onClose()
     } catch (err) {
       setError(errorMessage(err))
@@ -87,7 +95,25 @@ export default function NameDialog({ options, onClose }: { options: NameDialogOp
             />
           </label>
         ))}
-        {options.kind && (
+        {options.templates && (
+          <label>
+            <span>{t('Mẫu')}</span>
+            <div className="name-template">
+              <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+                <option value="">{t('Bài trống')}</option>
+                {options.templates.map((x) => (
+                  <option key={x.name} value={x.name}>
+                    {x.name} {x.kind === 'html' ? '(.html)' : ''}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="link-btn" onClick={() => void window.api.revealTemplates()} title={t('Mẫu là các file .md / .html trong thư mục này. Sửa, thêm hay xoá tuỳ ý; {{title}}, {{date}}, {{time}}, {{weekday}}, {{folder}} được điền khi tạo bài.')}>
+                {t('Sửa mẫu…')}
+              </button>
+            </div>
+          </label>
+        )}
+        {options.kind && !picked && (
           <div className="name-kind">
             <span>{t('Loại')}</span>
             <div className="segmented plain" role="radiogroup" aria-label={t('Loại')}>

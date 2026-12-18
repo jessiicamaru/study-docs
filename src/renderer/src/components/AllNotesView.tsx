@@ -16,6 +16,7 @@ interface Props {
   meta: Record<string, DocMeta>
   /** Opens the document and shows this highlight. */
   onOpen: (path: string, annotationId: string) => void
+  onStartReview: () => void
   onError: (err: unknown) => void
   onInfo: (text: string) => void
 }
@@ -31,7 +32,7 @@ function when(ts: number): string {
   return new Date(ts).toLocaleDateString(getLanguage() === 'en' ? 'en-GB' : 'vi-VN', { day: 'numeric', month: 'numeric', year: 'numeric' })
 }
 
-export default function AllNotesView({ docs, notes, meta, onOpen, onError, onInfo }: Props) {
+export default function AllNotesView({ docs, notes, meta, onOpen, onStartReview, onError, onInfo }: Props) {
   const [filter, setFilterState] = useState<NotesFilter>(() => ({ ...NO_FILTER, ...loadLocal<Partial<NotesFilter>>('all-notes:filter', {}) }))
   const [order, setOrderState] = useState<NotesOrder>(() => loadLocal<NotesOrder>('all-notes:order', 'doc'))
   const setFilter = (patch: Partial<NotesFilter>): void =>
@@ -70,6 +71,11 @@ export default function AllNotesView({ docs, notes, meta, onOpen, onError, onInf
             ? t('{0}/{1} ghi chú, trong {2} tài liệu', { 0: items.length, 1: all.length, 2: docCount })
             : t('{0} ghi chú, trong {1} tài liệu', { 0: all.length, 1: docCount })}
         </span>
+        {all.some((i) => i.a.note.trim()) && (
+          <button className="btn small review-start" onClick={onStartReview} title={t('Ôn các highlight có ghi chú như thẻ học: ghi chú là câu hỏi, đoạn highlight là đáp án')}>
+            {t('Ôn tập')}
+          </button>
+        )}
         {all.length > 0 && (
           <ExportNotesButton
             items={items}

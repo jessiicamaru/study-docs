@@ -29,10 +29,11 @@ import { canOpenWithDefaultApp } from './open-policy'
 import { looksLikeSameFolder, matchScore, remapEntries, type Remembered } from './relink'
 import { decodeUtf8Strict } from './text-file'
 import { scanMarkdown, setTodoDone, type MdScan } from '../shared/md-scan'
+import { GRADES, schedule, type Grade } from '../shared/srs'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow, startAutoUpdate } from './updater'
-import { setLanguage, t } from '../shared/i18n'
+import { getLanguage, setLanguage, t } from '../shared/i18n'
 import { CalendarStore, nextStart, previewStarts, type CalendarBackup, type StoredLink } from './calendar-store'
-import { checkName, noteFileName, noteTemplate, renamedFileName, type NoteKind } from './file-ops'
+import { checkName, defaultTemplates, fillTemplate, noteFileName, noteTemplate, renamedFileName, type NoteKind, type NoteTemplate } from './file-ops'
 import { formatDate, formatShortDate, formatTimeRange, ymd, type CalDocRef, type CalEventData, type CalEventDetail, type CalLinkView, type EditScope } from '../shared/calendar'
 
 // Tests run with their own settings folder so they never touch your real settings.
@@ -887,14 +888,44 @@ async function followMove(root: Root, fromRel: string, toRel: string, fromAbs: s
 /** Paths of the documents that are `rel` or below it (before a move). */
 const docsUnder = (root: Root, rel: string): string[] => root.docs.filter((d) => d.path === rel || d.path.startsWith(`${rel}/`)).map((d) => d.path)
 
-/** Creates a note in a folder. Resolves with its id. */
-async function newNote(folderId: string, name: string, kind: NoteKind): Promise<string> {
+// ---------- note templates: .md / .html files in the app's data folder ----------
+
+const templatesDir = (): string => path.join(app.getPath('userData'), 'templates')
+
+/** The templates (the folder is made, with a few examples, the first time). */
+async function listTemplates(): Promise<NoteTemplate[]> {
+  const dir = templatesDir()
+  if (!(await exists(dir))) {
+    await fs.mkdir(dir, { recursive: true })
+    for (const { file, text } of defaultTemplates()) await fs.writeFile(path.join(dir, file), text, { encoding: 'utf8', flag: 'wx' }).catch(() => {})
+  }
+  const names = await fs.readdir(dir)
+  return names
+    .filter((n) => /\.(md|html?)$/i.test(n) && !n.startsWith('.'))
+    .map((n) => ({ name: n.replace(/\.(md|html?)$/i, ''), kind: (/\.md$/i.test(n) ? 'md' : 'html') as NoteKind }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'vi'))
+}
+
+/** The text of a template, filled in for a new note. */
+async function templateText(name: string, kind: NoteKind, title: string, folder: string): Promise<string> {
+  const exts = kind === 'md' ? ['.md'] : ['.html', '.htm']
+  for (const ext of exts) {
+    const file = path.join(templatesDir(), path.basename(name) + ext)
+    if (await exists(file)) return fillTemplate(decodeUtf8Strict(await fs.readFile(file)), { title, folder, now: new Date(), lang: getLanguage() === 'en' ? 'en-GB' : 'vi-VN' })
+  }
+  throw new Error(t('Không thấy mẫu "{0}".', { 0: name }))
+}
+
+/** Creates a note in a folder (from a template, if one is named). Resolves with its id. */
+async function newNote(folderId: string, name: string, kind: NoteKind, template = ''): Promise<string> {
   const folder = folderOf(folderId)
   const file = noteFileName(name, kind)
   const abs = path.join(folder.abs, file)
   if (await exists(abs)) throw new Error(t('Đã có "{0}" trong thư mục này.', { 0: file }))
+  const title = file.replace(/\.(md|markdown|html?)$/i, '')
+  const content = template ? await templateText(template, kind, title, path.basename(folder.abs)) : noteTemplate(file, kind)
   await fs.mkdir(folder.abs, { recursive: true })
-  await fs.writeFile(abs, noteTemplate(file, kind), { encoding: 'utf8', flag: 'wx' })
+  await fs.writeFile(abs, content, { encoding: 'utf8', flag: 'wx' })
   await refreshRoot(folder.root)
   return `${folder.root.key}/${relOf(folder.root, abs)}`
 }
@@ -1047,7 +1078,12 @@ function registerFileIpc(): void {
   ipcMain.handle('doc:saveAsset', (_e, docId: string, bytes: Uint8Array, ext: string) => saveAsset(String(docId), bytes, String(ext)))
   const str = (v: unknown): string => String(v ?? '')
   const kindOfNote = (v: unknown): NoteKind => (v === 'html' ? 'html' : 'md')
-  ipcMain.handle('fs:newNote', (_e, folderId: string, name: string, kind: NoteKind) => newNote(str(folderId), str(name), kindOfNote(kind)))
+  ipcMain.handle('fs:newNote', (_e, folderId: string, name: string, kind: NoteKind, template?: string) => newNote(str(folderId), str(name), kindOfNote(kind), str(template)))
+  ipcMain.handle('templates:list', () => listTemplates())
+  ipcMain.handle('templates:reveal', async () => {
+    await listTemplates() // makes the folder the first time
+    await shell.openPath(templatesDir())
+  })
   // A new folder, with a first note in it when a name is given. Resolves with the note's id, or null.
   ipcMain.handle('fs:newFolder', async (_e, folderId: string, folderName: string, noteName: string, kind: NoteKind) => {
     const folder = folderOf(str(folderId))
@@ -2064,6 +2100,18 @@ function registerIpc(): void {
     const annotation = sanitizeAnnotation(input)
     try {
       return await loc.root.notes.save(loc.rel, annotation, loc.root.docs.find((d) => d.path === loc.rel))
+    } catch (err) {
+      throw friendlyWriteError(err)
+    }
+  })
+
+  ipcMain.handle('notes:review', async (_e, id: string, annotationId: string, grade: string) => {
+    const loc = locate(id)
+    if (!loc?.root.notes) throw new Error(t('File nằm ngoài thư mục tài liệu'))
+    if (!GRADES.includes(grade as Grade)) throw new Error('bad grade')
+    const prev = loc.root.notes.byDoc()[loc.rel]?.find((a) => a.id === annotationId)?.review
+    try {
+      return await loc.root.notes.setReview(loc.rel, String(annotationId), schedule(prev, grade as Grade, Date.now()))
     } catch (err) {
       throw friendlyWriteError(err)
     }

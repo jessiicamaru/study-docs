@@ -2,6 +2,7 @@
 
 import type { CalDocRef, CalEventData, CalEventDetail, CalOccurrence, CalSubscription, EditScope } from './calendar'
 import type { MdScan } from './md-scan'
+import type { Grade, ReviewState } from './srs'
 
 /**
  * md and html can be read, edited, annotated and exported; pdf is shown with the built-in
@@ -147,6 +148,8 @@ export interface Annotation extends TextQuote {
   page?: number
   created: number
   updated: number
+  /** Spaced review of a highlight with a note (see shared/srs.ts); absent until first reviewed. */
+  review?: ReviewState
 }
 
 /** An earlier version of a note, kept before a save replaced it. */
@@ -344,6 +347,8 @@ export interface DocsApi {
   /** Adds or updates a highlight/note. Resolves with all annotations of that document. */
   saveAnnotation(path: string, annotation: Annotation): Promise<Annotation[]>
   deleteAnnotation(path: string, id: string): Promise<Annotation[]>
+  /** Records a review of a highlight's card; resolves with the document's highlights. */
+  reviewAnnotation(path: string, id: string, grade: Grade): Promise<Annotation[]>
   /** Bookmarks of a book, in reading order. */
   bookmarks(path: string): Promise<Bookmark[]>
   /** Adds a bookmark; resolves with the book's bookmarks. */
@@ -443,7 +448,12 @@ export interface DocsApi {
 
   // ---------- files (only inside workspace folders) ----------
   /** Creates a note (.md or .html) in a folder (its id in the sidebar tree). Resolves with the note's id. */
-  newNote(folderId: string, name: string, kind: 'md' | 'html'): Promise<string>
+  /** A new note; `template` names one of templates() (its kind wins). */
+  newNote(folderId: string, name: string, kind: 'md' | 'html', template?: string): Promise<string>
+  /** Note templates (.md / .html files in the app's templates folder). */
+  templates(): Promise<{ name: string; kind: 'md' | 'html' }[]>
+  /** Opens the templates folder in Explorer. */
+  revealTemplates(): Promise<void>
   /** Creates a folder, with a first note in it when noteName isn't empty. Resolves with the note's id, or null. */
   newFolder(folderId: string, folderName: string, noteName: string, kind: 'md' | 'html'): Promise<string | null>
   /** Renames a document or folder; tags, notes and calendar links follow. Resolves with the new id. */

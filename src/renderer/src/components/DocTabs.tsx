@@ -19,9 +19,11 @@ interface Props {
   onClose: (id: string) => void
   onReorder: (tabs: string[]) => void
   onOpenInNewTab: (id: string) => void
+  /** Alt+click: show this tab next to the open one. */
+  onOpenBeside: (id: string) => void
 }
 
-export default function DocTabs({ tabs, docs, selected, dirty, onSelect, onClose, onReorder, onOpenInNewTab }: Props) {
+export default function DocTabs({ tabs, docs, selected, dirty, onSelect, onClose, onReorder, onOpenInNewTab, onOpenBeside }: Props) {
   const barRef = useRef<HTMLDivElement>(null)
   const byId = new Map(docs.map((d) => [d.path, d]))
 
@@ -81,7 +83,7 @@ export default function DocTabs({ tabs, docs, selected, dirty, onSelect, onClose
               e.stopPropagation()
               dropAt(e, i)
             }}
-            onClick={() => !active && onSelect(id)}
+            onClick={(e) => (e.altKey ? !active && onOpenBeside(id) : !active && onSelect(id))}
             onMouseDown={(e) => e.button === 1 && e.preventDefault()}
             onAuxClick={(e) => e.button === 1 && onClose(id)}
           >

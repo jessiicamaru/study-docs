@@ -10,6 +10,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import ePub, { EpubCFI } from 'epubjs'
 import type { Annotation, Bookmark, DocEntry } from '../../../shared/types'
 import { loadLocal, saveLocal } from '../lib/docs'
+import { inActivePane } from '../lib/panes'
 import { generateLocations } from '../lib/epub-locations'
 import { HIGHLIGHT_COLORS } from './Annotations'
 import { newAnnotationId, type FindResult, type ReaderCallbacks, type ReaderHandle } from './reader'
@@ -315,6 +316,7 @@ const EpubView = forwardRef<ReaderHandle, Props>(function EpubView(props, ref) {
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement
       if (t.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]')) return
+      if (!inActivePane(hostRef.current)) return
       // Ctrl+D: bookmark this place (or remove the bookmark here).
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'd') {
         e.preventDefault()

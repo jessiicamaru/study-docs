@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Annotation, Bookmark, DocEntry, DocMeta, HighlightColor, Pronunciation, TranslateResult } from '../../../shared/types'
 import { errorMessage, loadLocal, saveLocal, STATUSES } from '../lib/docs'
+import { inActivePane } from '../lib/panes'
 import type { AnnotationTarget, ScrollTarget } from '../App'
 import HtmlView from './HtmlView'
 import MarkdownView from './MarkdownView'
@@ -192,6 +193,7 @@ export default function DocView(props: Props) {
   useEffect(() => {
     if (mode !== 'edit') return
     const onKey = (e: KeyboardEvent): void => {
+      if (!inActivePane(bodyRef.current)) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         void saveEdit()
@@ -212,6 +214,7 @@ export default function DocView(props: Props) {
     // Reading, or editing an HTML page (Markdown has its own find while writing).
     const open = (): void => {
       if (mode !== 'view' && !(mode === 'edit' && doc.kind === 'html')) return
+      if (!inActivePane(bodyRef.current)) return
       setFindOpen(true)
       setFindFocus((n) => n + 1)
     }

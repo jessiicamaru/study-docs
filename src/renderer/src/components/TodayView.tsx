@@ -9,6 +9,7 @@ import { getLanguage, t } from '../../../shared/i18n'
 import { kindLabel } from '../lib/docs'
 import { timeAgo } from '../lib/ui'
 import { orderClasses, todayData, type DocWhen } from '../lib/today'
+import { dueCards } from '../lib/review'
 import { NoteText, colorCss } from './Annotations'
 
 interface Props {
@@ -20,6 +21,7 @@ interface Props {
   onOpenAnnotation: (path: string, id: string) => void
   onOpenCalendar: (focus: { date: string; uid?: string; rid?: string }) => void
   onSetStatus: (path: string, status: StudyStatus) => void
+  onStartReview: () => void
   onError: (err: unknown) => void
 }
 
@@ -66,7 +68,7 @@ async function loadClasses(now: Date): Promise<DayClasses> {
   return { today, next }
 }
 
-export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnnotation, onOpenCalendar, onSetStatus, onError }: Props) {
+export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnnotation, onOpenCalendar, onSetStatus, onStartReview, onError }: Props) {
   const [classes, setClasses] = useState<DayClasses | null>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
@@ -90,6 +92,7 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
   }, [])
 
   const data = useMemo(() => todayData(docs, meta, recent, notes), [docs, meta, recent, notes])
+  const cards = useMemo(() => dueCards(docs, notes), [docs, notes])
   const byId = useMemo(() => new Map(docs.map((d) => [d.path, d])), [docs])
   const now = new Date()
   const lang = getLanguage() === 'en' ? 'en-GB' : 'vi-VN'
@@ -164,6 +167,24 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
           </div>
         )}
       </section>
+
+      {cards.total > 0 && (
+        <section className="today-section today-review">
+          <h3>{t('Ôn tập')}</h3>
+          <div className="today-review-box">
+            <span>
+              {cards.cards.length
+                ? t('{0} thẻ đến hạn ({1} ôn lại, {2} mới)', { 0: cards.cards.length, 1: cards.review, 2: cards.fresh })
+                : t('Không có thẻ nào đến hạn hôm nay. Ngày mai có {0} thẻ.', { 0: cards.tomorrow })}
+            </span>
+            {cards.cards.length > 0 && (
+              <button className="btn primary small" onClick={onStartReview}>
+                {t('Bắt đầu ôn')}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       <div className="today-grid">
         {data.learning.length > 0 && (

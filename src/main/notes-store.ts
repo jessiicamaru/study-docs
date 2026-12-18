@@ -6,6 +6,7 @@
 import type { Annotation, Bookmark, DocEntry, HighlightColor } from '../shared/types'
 import { DocStore, type DocKeyed } from './doc-store'
 import { t } from '../shared/i18n'
+import { cleanReview, type ReviewState } from '../shared/srs'
 
 export const NOTES_FILE = 'notes.json'
 
@@ -55,7 +56,8 @@ export function sanitizeAnnotation(input: Partial<Annotation>, now = Date.now())
     ...(typeof input.cfi === 'string' ? { cfi: input.cfi.slice(0, 2000) } : {}),
     ...(Number.isInteger(input.page) && input.page! > 0 && input.page! < 1e6 ? { page: input.page } : {}),
     created: typeof input.created === 'number' ? input.created : now,
-    updated: now
+    updated: now,
+    ...(cleanReview(input.review) ? { review: cleanReview(input.review) } : {})
   }
 }
 
@@ -134,6 +136,17 @@ export class NotesStore extends DocStore<DocNotes> {
         ? entry.items.map((a) => (a.id === annotation.id ? annotation : a))
         : [...entry.items, annotation]
       await this.write({ ...this.docs, [docPath]: { ...entry, hash: doc?.hash ?? entry.hash, name: doc?.name ?? entry.name, items } })
+      return items
+    })
+  }
+
+  /** Stores a review of one highlight (its text and "updated" stay as they are). */
+  setReview(docPath: string, id: string, review: ReviewState): Promise<Annotation[]> {
+    return this.enqueue(async () => {
+      const entry = this.docs[docPath]
+      if (!entry?.items?.some((a) => a.id === id)) throw new Error(t('Không còn highlight này.'))
+      const items = entry.items.map((a) => (a.id === id ? { ...a, review } : a))
+      await this.write({ ...this.docs, [docPath]: { ...entry, items } })
       return items
     })
   }

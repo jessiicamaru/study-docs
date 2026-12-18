@@ -2748,6 +2748,65 @@ try {
   const badge = await page.$$eval('.row.folder .folder-progress', (els) => els.map((e) => e.getAttribute('title')))
   check(badge.length > 0 && badge.every((b) => b.startsWith('Đã thuộc')), `folders show how far they are (${badge.length})`)
 
+
+  step('59. Review highlights with notes as cards; templates for new notes; two documents side by side')
+  // Spaced review: the Today page says how many cards are due; the first one is answered "Nhớ".
+  await page.click('.sidebar-head .icon-btn[title="Hôm nay"]')
+  await page.waitForSelector('.today-review-box')
+  const dueBefore = Number((await page.textContent('.today-review-box')).match(/(\d+) thẻ đến hạn/)?.[1] ?? 0)
+  await page.click('.today-review-box .btn:has-text("Bắt đầu ôn")')
+  await page.waitForSelector('.review-card .review-question')
+  await page.keyboard.press('Space')
+  await page.waitForSelector('.review-answer')
+  await page.screenshot({ path: shot('59-review') })
+  const gaps = await page.$$eval('.review-grade .grade-gap', (els) => els.map((e) => e.textContent))
+  await page.keyboard.press('3')
+  const reviewed = await (async () => {
+    for (let i = 0; i < 50; i++) {
+      const lib = await page.evaluate(() => window.api.getLibrary())
+      const hit = Object.values(lib.notes).flat().find((a) => a.review)
+      if (hit) return hit.review
+      await page.waitForTimeout(100)
+    }
+    return null
+  })()
+  check(dueBefore > 0 && reviewed?.interval === 1 && reviewed.reps === 1 && gaps[0] === 'hôm nay', `a card answered "Nhớ" comes back tomorrow (${dueBefore} due; buttons ${gaps.join(', ')})`)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.today-review-box')
+  const dueAfter = Number((await page.textContent('.today-review-box')).match(/(\d+) thẻ đến hạn/)?.[1] ?? 0)
+  check(dueAfter === dueBefore - 1, `the Today page counts one card fewer (${dueAfter})`)
+
+  // Templates: the folder is made with a few; picking one fills in the title and today's date.
+  await menuOn(backendRow, 'Bài mới…')
+  await page.waitForSelector('dialog.name-dialog[open] .name-template select')
+  const templateNames = await page.$$eval('.name-template option', (os) => os.map((o) => o.textContent.trim()))
+  await page.selectOption('.name-template select', 'Ghi chép buổi học')
+  const kindHidden = (await page.locator('dialog.name-dialog .name-kind').count()) === 0
+  await page.locator('dialog.name-dialog input').first().fill('Buổi 5 - Định tuyến')
+  await page.click('dialog.name-dialog footer .btn.primary')
+  await docPathIs('backend/Buổi 5 - Định tuyến.md')
+  const fromTemplate = read('backend/Buổi 5 - Định tuyến.md')
+  check(
+    templateNames.includes('Ôn thi') && kindHidden && fromTemplate.startsWith('# Buổi 5 - Định tuyến\n') && /\d{2}\/\d{2}\/\d{4}/.test(fromTemplate) && fromTemplate.includes('## Nội dung chính') && !fromTemplate.includes('{{'),
+    `a new note from the "Ghi chép buổi học" template (templates: ${templateNames.join(', ')})`
+  )
+  await page.click('.md-toolbar >> text=Xong')
+  await page.waitForSelector('.md-editor', { state: 'detached' })
+
+  // Two side by side: open another one beside, swap them, close the right one.
+  await menuOn(`.doc-list .row.doc[data-id="${ids[REACT]}"]`, 'Mở bên cạnh bài đang xem')
+  await page.waitForSelector('.doc-pane.side .doc-view .doc-path')
+  const paths = async () => [await page.textContent('.doc-pane:not(.side) .doc-path'), await page.textContent('.doc-pane.side .doc-path')]
+  const [left1, right1] = await paths()
+  await page.screenshot({ path: shot('59-split') })
+  check(left1 === 'backend/Buổi 5 - Định tuyến.md' && right1 === REACT && (await page.locator('.doc-pane.side.pane-active').count()) === 1, 'a document opens beside the one being read')
+  await page.click('.side-bar .btn:has-text("Đổi chỗ")')
+  await page.waitForFunction((p) => document.querySelector('.doc-pane:not(.side) .doc-path')?.textContent === p, REACT)
+  const [left2, right2] = await paths()
+  check(left2 === REACT && right2 === 'backend/Buổi 5 - Định tuyến.md', 'the two swap sides')
+  await page.click('.side-bar .icon-btn[title="Đóng bài bên cạnh"]')
+  await page.waitForSelector('.doc-pane.side', { state: 'detached' })
+  check((await page.textContent('.doc-path')) === REACT, 'closing the right one keeps the left one open')
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)
