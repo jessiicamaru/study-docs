@@ -16,10 +16,12 @@ interface DocNotes extends DocKeyed {
   docNote?: { text: string; updated: number }
   /** Places kept in a book. */
   bookmarks?: Bookmark[]
+  /** Reviews of the {{c1::…}} cards written in a Markdown note, by card key. */
+  cloze?: Record<string, ReviewState>
 }
 
 /** An entry still holds something (or can be left out of the file). */
-const hasContent = (e: DocNotes): boolean => !!(e.items?.length || e.docNote || e.bookmarks?.length)
+const hasContent = (e: DocNotes): boolean => !!(e.items?.length || e.docNote || e.bookmarks?.length || (e.cloze && Object.keys(e.cloze).length))
 
 const MAX_DOC_NOTE = 50000
 
@@ -88,13 +90,41 @@ export class NotesStore extends DocStore<DocNotes> {
     const docNote = notes.sort((x, y) => y.updated - x.updated)[0]
     const marks = new Map<string, Bookmark>()
     for (const x of [...(a.bookmarks ?? []), ...(b.bookmarks ?? [])]) marks.set(x.id, x)
+    const cloze: Record<string, ReviewState> = { ...(b.cloze ?? {}) }
+    for (const [k, v] of Object.entries(a.cloze ?? {})) if (!cloze[k] || v.last > cloze[k].last) cloze[k] = v
     return {
       ...b,
       ...a,
       items: [...items.values()].sort((x, y) => x.created - y.created),
       ...(docNote ? { docNote } : {}),
-      ...(marks.size ? { bookmarks: byPlace([...marks.values()]) } : {})
+      ...(marks.size ? { bookmarks: byPlace([...marks.values()]) } : {}),
+      ...(Object.keys(cloze).length ? { cloze } : {})
     }
+  }
+
+  /** Document path -> reviews of its {{c1::…}} cards. */
+  clozeReviews(): Record<string, Record<string, ReviewState>> {
+    const out: Record<string, Record<string, ReviewState>> = {}
+    for (const [p, entry] of Object.entries(this.docs)) {
+      if (!entry.cloze) continue
+      const clean: Record<string, ReviewState> = {}
+      for (const [k, v] of Object.entries(entry.cloze)) {
+        const r = cleanReview(v)
+        if (r) clean[k] = r
+      }
+      out[p] = clean
+    }
+    return out
+  }
+
+  /** Stores a review of one {{c1::…}} card of a note. Resolves with the note's card reviews. */
+  setClozeReview(docPath: string, key: string, review: ReviewState, doc?: Pick<DocEntry, 'hash' | 'name'>): Promise<Record<string, ReviewState>> {
+    return this.enqueue(async () => {
+      const entry = this.docs[docPath] ?? { items: [] }
+      const cloze = { ...(entry.cloze ?? {}), [key.slice(0, 200)]: review }
+      await this.write({ ...this.docs, [docPath]: { ...entry, hash: doc?.hash ?? entry.hash, name: doc?.name ?? entry.name, cloze } })
+      return cloze
+    })
   }
 
   /** Document path -> its note about the whole document (documents without one are left out). */

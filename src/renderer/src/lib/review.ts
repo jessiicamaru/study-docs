@@ -1,34 +1,61 @@
-// Which cards to review now: the highlights that have a note, due today or earlier (never
-// reviewed ones too). Kept apart from the page so it can be tested.
+// Which cards to review now. Two kinds of card:
+// - a highlight that has a note (the note is the question, the passage the answer);
+// - a {{c1::…}} blank written in a Markdown note (the line with the blank, then the word).
+// Due today or earlier, or never reviewed. Kept apart from the page so it can be tested.
 
-import type { Annotation, DocEntry } from '../../../shared/types'
-import { dayStart, isDue } from '../../../shared/srs'
-import { collectNotes, type NoteItem } from './all-notes'
+import type { Annotation, DocEntry, ScannedNote } from '../../../shared/types'
+import type { MdCloze } from '../../../shared/md-scan'
+import { dayStart, isDue, type ReviewState } from '../../../shared/srs'
+import { collectNotes } from './all-notes'
 
 /** At most this many cards in one go (the rest stay due for the next round). */
 export const SESSION_SIZE = 30
 
+export type Card =
+  | { kind: 'note'; key: string; doc: DocEntry; a: Annotation; review?: ReviewState; created: number }
+  | { kind: 'cloze'; key: string; doc: DocEntry; c: MdCloze; review?: ReviewState; created: number }
+
 export interface DueCards {
-  /** In the order to review: cards seen before (most overdue first), then new ones (oldest first). */
-  cards: NoteItem[]
+  /** In the order to review: cards seen before (most overdue first), then new ones. */
+  cards: Card[]
   /** Due now: seen before / never reviewed. */
   review: number
   fresh: number
-  /** Every highlight with a note. */
+  /** Every card. */
   total: number
   /** Due tomorrow (for "see you tomorrow"). */
   tomorrow: number
+  /** Due on each of the next 7 days (index 0 = tomorrow). */
+  week: number[]
 }
 
 export const isCard = (a: Annotation): boolean => a.note.trim() !== ''
 
-export function dueCards(docs: DocEntry[], notes: Record<string, Annotation[]>, now = Date.now()): DueCards {
-  const all = collectNotes(docs, notes).filter((i) => isCard(i.a))
-  const seen = all.filter((i) => i.a.review && isDue(i.a.review, now)).sort((x, y) => x.a.review!.due - y.a.review!.due)
-  const fresh = all.filter((i) => !i.a.review).sort((x, y) => x.a.created - y.a.created)
-  const tomorrowEnd = dayStart(now, 2)
-  const tomorrow = all.filter((i) => i.a.review && i.a.review.due >= dayStart(now, 1) && i.a.review.due < tomorrowEnd).length
-  return { cards: [...seen, ...fresh], review: seen.length, fresh: fresh.length, total: all.length, tomorrow }
+/** Every card: highlights with a note, then the blanks of the notes (by document, line). */
+export function allCards(docs: DocEntry[], notes: Record<string, Annotation[]>, scans: Record<string, ScannedNote> = {}): Card[] {
+  const out: Card[] = collectNotes(docs, notes)
+    .filter((i) => isCard(i.a))
+    .map((i) => ({ kind: 'note', key: `n:${i.doc.path}:${i.a.id}`, doc: i.doc, a: i.a, review: i.a.review, created: i.a.created }))
+  const byPath = new Map(docs.map((d) => [d.path, d]))
+  for (const [path, scan] of Object.entries(scans)) {
+    const doc = byPath.get(path)
+    if (!doc || !scan.clozes?.length) continue
+    for (const c of scan.clozes) out.push({ kind: 'cloze', key: `c:${path}:${c.key}`, doc, c, review: scan.clozeReviews?.[c.key], created: Number.MAX_SAFE_INTEGER })
+  }
+  return out
+}
+
+export function dueCards(docs: DocEntry[], notes: Record<string, Annotation[]>, scans: Record<string, ScannedNote> = {}, now = Date.now()): DueCards {
+  const all = allCards(docs, notes, scans)
+  const seen = all.filter((c) => c.review && isDue(c.review, now)).sort((x, y) => x.review!.due - y.review!.due)
+  // New ones: highlights oldest first, then the blanks in reading order (stable sort).
+  const fresh = all.filter((c) => !c.review).sort((x, y) => x.created - y.created)
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const from = dayStart(now, i + 1)
+    const to = dayStart(now, i + 2)
+    return all.filter((c) => c.review && c.review.due >= from && c.review.due < to).length
+  })
+  return { cards: [...seen, ...fresh], review: seen.length, fresh: fresh.length, total: all.length, tomorrow: week[0], week }
 }
 
 /** "hôm nay", "3 ngày", "2 tháng", "1,5 năm": how long a gap of `days` is. */

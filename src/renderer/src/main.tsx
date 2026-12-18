@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import PrintPage from './PrintPage'
+import CaptureView from './CaptureView'
 import './styles.css'
 
 // #print=<doc id>[&notes=1]: hidden window used to export a Markdown document to PDF.
@@ -15,5 +16,5 @@ if (printId) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>{printId ? <PrintPage id={printId} withNotes={hash.get('notes') === '1'} /> : <App />}</StrictMode>
+  <StrictMode>{printId ? <PrintPage id={printId} withNotes={hash.get('notes') === '1'} /> : hash.has('capture') ? <CaptureView /> : <App />}</StrictMode>
 )

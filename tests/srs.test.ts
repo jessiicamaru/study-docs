@@ -64,8 +64,8 @@ describe('cards due', () => {
     ]
   }
   it('cards seen before (most overdue first), then new ones (oldest first); highlights without a note are not cards', () => {
-    const due = dueCards([doc], notes, NOW)
-    expect(due.cards.map((c) => c.a.id)).toEqual(['late', 'today', 'new-1', 'new-2'])
+    const due = dueCards([doc], notes, {}, NOW)
+    expect(due.cards.map((c) => (c.kind === 'note' ? c.a.id : c.key))).toEqual(['late', 'today', 'new-1', 'new-2'])
     expect([due.review, due.fresh, due.total, due.tomorrow]).toEqual([2, 2, 6, 1])
   })
   it('gap labels', () => {

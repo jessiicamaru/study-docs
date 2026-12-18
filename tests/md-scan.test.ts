@@ -78,8 +78,8 @@ describe('to-do page', () => {
   const a = doc('a', 'A.md', 'Bài A')
   const b = doc('a', 'B.md', 'Bài B')
   const scans = {
-    [a.path]: { links: [], todos: [{ line: 1, text: 'Đọc', done: false }, { line: 2, text: 'Viết', done: true }] },
-    [b.path]: { links: [], todos: [{ line: 0, text: 'Ôn thi', done: false }, { line: 3, text: 'Nộp bài', done: false }] }
+    [a.path]: { links: [], clozes: [], todos: [{ line: 1, text: 'Đọc', done: false }, { line: 2, text: 'Viết', done: true }] },
+    [b.path]: { links: [], clozes: [], todos: [{ line: 0, text: 'Ôn thi', done: false }, { line: 3, text: 'Nộp bài', done: false }] }
   }
   it('documents with the most open tasks first; finished ones hidden unless asked', () => {
     const list = todoList([a, b], scans, false)

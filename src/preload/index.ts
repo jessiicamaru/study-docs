@@ -54,6 +54,16 @@ const api: DocsApi = {
   saveTextFile: (file) => ipcRenderer.invoke('file:saveText', file),
   scanNotes: () => ipcRenderer.invoke('notes:scan'),
   reviewAnnotation: (path, id, grade) => ipcRenderer.invoke('notes:review', path, id, grade),
+  studyStats: () => ipcRenderer.invoke('study:get'),
+  captureSave: (text) => ipcRenderer.invoke('capture:save', text),
+  captureHide: () => ipcRenderer.send('capture:hide'),
+  onCaptureShow: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('capture:show', listener)
+    return () => ipcRenderer.removeListener('capture:show', listener)
+  },
+  reviewCloze: (path, key, grade) => ipcRenderer.invoke('cloze:review', path, key, grade),
+  addStudyTime: (path, seconds) => ipcRenderer.invoke('study:addTime', path, seconds),
   setTodo: (id, line, text, done) => ipcRenderer.invoke('todos:set', id, line, text, done),
   getAutoBackup: () => ipcRenderer.invoke('backup:getAuto'),
   setAutoBackup: (settings) => ipcRenderer.invoke('backup:setAuto', settings),

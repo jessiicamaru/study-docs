@@ -1,6 +1,6 @@
 // Electron main process: owns the window, the file system and the `doc://` protocol.
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, protocol, session, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, net, Notification, protocol, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, promises as fs, readFileSync, watch, type FSWatcher } from 'node:fs'
 import path from 'node:path'
@@ -29,7 +29,11 @@ import { canOpenWithDefaultApp } from './open-policy'
 import { looksLikeSameFolder, matchScore, remapEntries, type Remembered } from './relink'
 import { decodeUtf8Strict } from './text-file'
 import { scanMarkdown, setTodoDone, type MdScan } from '../shared/md-scan'
+import type { ScannedNote } from '../shared/types'
 import { GRADES, schedule, type Grade } from '../shared/srs'
+import { StudyStatsStore } from './study-stats-store'
+import { appendText, CAPTURE_SHORTCUT, captureEntry, INBOX_FILE, inboxHeader } from './quick-capture'
+import { emptyStats } from '../shared/study-stats'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow, startAutoUpdate } from './updater'
 import { getLanguage, setLanguage, t } from '../shared/i18n'
 import { CalendarStore, nextStart, previewStarts, type CalendarBackup, type StoredLink } from './calendar-store'
@@ -94,6 +98,7 @@ let scanCache: ScanCache | undefined
 let search: SearchService | undefined
 /** The calendar (data\calendar.ics). Set at startup. */
 let calendar: CalendarStore | undefined
+let studyStats: StudyStatsStore | undefined
 
 // ---------- workspace ----------
 
@@ -935,11 +940,13 @@ async function renameItem(id: string, isFolder: boolean, name: string): Promise<
   const next = isFolder ? checkName(name) : renamedFileName(name, path.basename(item.abs))
   const target = path.join(path.dirname(item.abs), next)
   if (target === item.abs) return id
+  const before = docsUnder(item.root, item.rel)
   // Only the letter case changes: same file on Windows, so no clash.
   if (pathKey(target) !== pathKey(item.abs) && (await exists(target))) throw new Error(t('Đã có "{0}" trong thư mục này.', { 0: next }))
   await fs.rename(item.abs, target)
   const toRel = relOf(item.root, target)
   await followMove(item.root, item.rel, toRel, item.abs, target)
+  await studyStats?.moveDocs(before.map((p) => [`${item.root.key}/${p}`, `${item.root.key}/${toRel}${p.slice(item.rel.length)}`])).catch(() => {})
   await refreshRoot(item.root)
   return `${item.root.key}/${toRel}`
 }
@@ -951,6 +958,7 @@ async function moveItem(id: string, isFolder: boolean, targetFolderId: string): 
   const target = path.join(folder.abs, path.basename(item.abs))
   if (pathKey(target) === pathKey(item.abs)) return id
   if (await exists(target)) throw new Error(t('Đã có "{0}" trong thư mục này.', { 0: path.basename(item.abs) }))
+  const before = docsUnder(item.root, item.rel)
   try {
     await fs.rename(item.abs, target)
   } catch (err) {
@@ -975,6 +983,7 @@ async function moveItem(id: string, isFolder: boolean, targetFolderId: string): 
     await moveOcr(item.abs, target, docsUnder(item.root, item.rel), item.root.path)
     await refreshRoot(item.root)
   }
+  await studyStats?.moveDocs(before.map((p) => [`${item.root.key}/${p}`, `${folder.root.key}/${toRel}${p.slice(item.rel.length)}`])).catch(() => {})
   await refreshRoot(folder.root)
   return `${folder.root.key}/${toRel}`
 }
@@ -1654,8 +1663,8 @@ const mdScans = new Map<string, { mtime: number; scan: MdScan }>()
 const MAX_SCAN_BYTES = 2 * 1024 * 1024
 
 /** Wiki links and task lines of every .md note in the workspace, by document id. */
-async function scanNotes(): Promise<Record<string, MdScan>> {
-  const out: Record<string, MdScan> = {}
+async function scanNotes(): Promise<Record<string, ScannedNote>> {
+  const out: Record<string, ScannedNote> = {}
   const seen = new Set<string>()
   for (const r of roots) {
     for (const d of r.docs) {
@@ -1679,6 +1688,14 @@ async function scanNotes(): Promise<Record<string, MdScan>> {
     }
   }
   for (const key of mdScans.keys()) if (!seen.has(key)) mdScans.delete(key)
+  // How the {{c1::…}} cards of each note were reviewed.
+  for (const r of roots) {
+    const reviews = r.notes?.clozeReviews() ?? {}
+    for (const [p, map] of Object.entries(reviews)) {
+      const id = `${r.key}/${p}`
+      if (out[id]?.clozes.length) out[id] = { ...out[id], clozeReviews: map }
+    }
+  }
   return out
 }
 
@@ -2111,10 +2128,33 @@ function registerIpc(): void {
     if (!GRADES.includes(grade as Grade)) throw new Error('bad grade')
     const prev = loc.root.notes.byDoc()[loc.rel]?.find((a) => a.id === annotationId)?.review
     try {
-      return await loc.root.notes.setReview(loc.rel, String(annotationId), schedule(prev, grade as Grade, Date.now()))
+      const items = await loc.root.notes.setReview(loc.rel, String(annotationId), schedule(prev, grade as Grade, Date.now()))
+      await studyStats?.addReview(grade as Grade).catch(() => {})
+      return items
     } catch (err) {
       throw friendlyWriteError(err)
     }
+  })
+
+  ipcMain.handle('cloze:review', async (_e, id: string, key: string, grade: string) => {
+    const loc = locate(id)
+    if (!loc?.root.notes) throw new Error(t('File nằm ngoài thư mục tài liệu'))
+    if (!GRADES.includes(grade as Grade)) throw new Error('bad grade')
+    const prev = loc.root.notes.clozeReviews()[loc.rel]?.[String(key)]
+    try {
+      const map = await loc.root.notes.setClozeReview(loc.rel, String(key), schedule(prev, grade as Grade, Date.now()), loc.root.docs.find((d) => d.path === loc.rel))
+      await studyStats?.addReview(grade as Grade).catch(() => {})
+      return map
+    } catch (err) {
+      throw friendlyWriteError(err)
+    }
+  })
+  ipcMain.handle('capture:save', (_e, text: unknown) => saveCapture(String(text ?? '').slice(0, 20000)))
+  ipcMain.on('capture:hide', () => captureWin?.hide())
+  ipcMain.handle('study:get', () => studyStats?.get() ?? emptyStats())
+  ipcMain.handle('study:addTime', async (_e, id: string, seconds: number) => {
+    if (!locate(String(id))) return studyStats?.get() ?? emptyStats()
+    return (await studyStats?.addTime(String(id), Number(seconds))) ?? emptyStats()
   })
 
   ipcMain.handle('notes:delete', async (_e, id: string, annotationId: string) => {
@@ -2249,6 +2289,7 @@ function registerIpc(): void {
     pageAccent = clean.accent
     setLanguage(clean.language)
     applySpellcheck(clean.spellcheck)
+    applyQuickCapture(clean.quickCapture)
     return clean
   })
 
@@ -2367,6 +2408,75 @@ function registerIpc(): void {
       throw err
     }
   })
+}
+
+// ---------- quick capture (Ctrl+Shift+Space from anywhere) ----------
+
+let captureWin: BrowserWindow | null = null
+
+function showCapture(): void {
+  if (!captureWin || captureWin.isDestroyed()) {
+    captureWin = new BrowserWindow({
+      width: 560,
+      height: 168,
+      show: false,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      title: t('Ghi nhanh'),
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d21' : '#f6f4ef',
+      webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    })
+    captureWin.webContents.on('will-navigate', (e) => e.preventDefault())
+    captureWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // Clicking elsewhere puts it away (what was typed stays until it is shown again).
+    captureWin.on('blur', () => captureWin?.hide())
+    captureWin.once('ready-to-show', () => placeCapture())
+    if (process.env.ELECTRON_RENDERER_URL) void captureWin.loadURL(`${process.env.ELECTRON_RENDERER_URL}#capture=1`)
+    else void captureWin.loadFile(path.join(__dirname, '../renderer/index.html'), { hash: 'capture=1' })
+    return
+  }
+  placeCapture()
+}
+
+/** In the upper middle of the screen the mouse is on, in front, with the cursor in the box. */
+function placeCapture(): void {
+  if (!captureWin) return
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const [w] = captureWin.getSize()
+  captureWin.setPosition(Math.round(area.x + (area.width - w) / 2), Math.round(area.y + area.height * 0.22))
+  captureWin.show()
+  captureWin.focus()
+  captureWin.webContents.send('capture:show')
+}
+
+function applyQuickCapture(on: boolean): void {
+  globalShortcut.unregister(CAPTURE_SHORTCUT)
+  if (!on) return
+  // Another program may already use it: then it simply is not available.
+  if (!globalShortcut.register(CAPTURE_SHORTCUT, showCapture)) console.warn('quick capture: shortcut taken')
+}
+
+/** Adds a captured thought to "Hộp thư.md" in the first workspace folder. Resolves with its name. */
+async function saveCapture(text: string): Promise<string> {
+  const entry = captureEntry(text, new Date())
+  if (!entry) throw new Error(t('Chưa có gì để lưu.'))
+  const root = folderRoots().find((r) => !!r.meta)
+  if (!root) throw new Error(t('Hãy thêm một thư mục tài liệu vào app trước.'))
+  const abs = path.join(root.path, INBOX_FILE)
+  let current = ''
+  try {
+    current = await fs.readFile(abs, 'utf8')
+  } catch {
+    current = ''
+  }
+  await fs.writeFile(abs, current ? current + appendText(current, entry) : inboxHeader() + entry, 'utf8')
+  await refreshRoot(root)
+  return INBOX_FILE
 }
 
 // ---------- window ----------
@@ -2535,7 +2645,12 @@ function createWindow(): void {
   } else {
     void win.loadFile(path.join(__dirname, '../renderer/index.html'))
   }
-  win.on('closed', () => (win = null))
+  win.on('closed', () => {
+    win = null
+    // The hidden capture window must not keep the app running.
+    if (captureWin && !captureWin.isDestroyed()) captureWin.destroy()
+    captureWin = null
+  })
 }
 
 // ---------- startup ----------
@@ -2624,6 +2739,7 @@ if (!app.requestSingleInstanceLock()) {
     blockNetworkForPrinting()
     const startUi = await loadUiSettings()
     applySpellcheck(startUi.spellcheck)
+    applyQuickCapture(startUi.quickCapture)
     nativeTheme.themeSource = startUi.theme
     pageAccent = startUi.accent
     setLanguage(startUi.language)
@@ -2632,6 +2748,7 @@ if (!app.requestSingleInstanceLock()) {
     await scanCache.load()
     await loadOcrIndex()
     calendar = await CalendarStore.open(path.join(app.getPath('userData'), 'data'))
+    studyStats = await StudyStatsStore.open(path.join(app.getPath('userData'), 'data'))
     await calendar.loadSubscriptions()
     // Windows shows notifications and the taskbar button under this id (the installer uses the
     // same one). A dev or test run (node_modules\electron) gets its own, or Windows would give
@@ -2677,6 +2794,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', () => globalShortcut.unregisterAll())
   // Keep what was learned about the files for the next start.
   app.on('before-quit', () => scanCache?.saveSync())
 }

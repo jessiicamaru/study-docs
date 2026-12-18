@@ -12,7 +12,7 @@ import type { FindResult, ReaderCallbacks, ReaderHandle } from './reader'
 import type { Annotation } from '../../../shared/types'
 import { createAnchoring } from '../../../shared/anchor'
 import { t } from '../../../shared/i18n'
-import { parseWikiLink, resolveWiki } from '../../../shared/md-scan'
+import { CLOZE, parseWikiLink, resolveWiki } from '../../../shared/md-scan'
 
 const anchoring = createAnchoring()
 
@@ -89,6 +89,27 @@ md.renderer.rules.wikilink = (tokens, idx) => {
   const { target, hash, label } = tokens[idx].meta as unknown as ReturnType<typeof parseWikiLink>
   const esc = md.utils.escapeHtml
   return `<a class="wikilink" href="#" data-wiki="${esc(target)}" data-wiki-hash="${esc(hash)}">${esc(label)}</a>`
+}
+
+// {{c1::TCP}}: a fill-in-the-blank card (see "Ôn tập"); in the page, just the word, marked.
+md.inline.ruler.before('link', 'cloze', (state, silent) => {
+  const start = state.pos
+  if (state.src.charCodeAt(start) !== 0x7b || !state.src.startsWith('{{c', start)) return false
+  const re = new RegExp(CLOZE.source, 'y')
+  re.lastIndex = start
+  const m = re.exec(state.src)
+  if (!m) return false
+  if (!silent) {
+    const token = state.push('cloze', '', 0)
+    token.meta = { n: m[1], answer: m[2], hint: m[3] ?? '' }
+  }
+  state.pos = start + m[0].length
+  return true
+})
+md.renderer.rules.cloze = (tokens, idx) => {
+  const { n, answer, hint } = tokens[idx].meta as { n: string; answer: string; hint: string }
+  const esc = md.utils.escapeHtml
+  return `<span class="cloze" title="${esc(t('Thẻ ôn tập c{0}', { 0: n }) + (hint ? ` · ${hint}` : ''))}">${esc(answer)}</span>`
 }
 
 /**

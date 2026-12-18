@@ -3,6 +3,10 @@
 import type { CalDocRef, CalEventData, CalEventDetail, CalOccurrence, CalSubscription, EditScope } from './calendar'
 import type { MdScan } from './md-scan'
 import type { Grade, ReviewState } from './srs'
+import type { StudyStats } from './study-stats'
+
+/** What a Markdown note says (links, tasks, cards), and how its cards were reviewed. */
+export type ScannedNote = MdScan & { clozeReviews?: Record<string, ReviewState> }
 
 /**
  * md and html can be read, edited, annotated and exported; pdf is shown with the built-in
@@ -190,6 +194,8 @@ export interface UiSettings {
   spellcheck: boolean
   /** List code and data files (.py, .json, .sql...) in the sidebar. Off for folders with projects in them. */
   showCode: boolean
+  /** Ctrl+Shift+Space anywhere in Windows opens a small box to note a thought (into "Hộp thư.md"). */
+  quickCapture: boolean
 }
 
 export const DEFAULT_UI: UiSettings = {
@@ -205,7 +211,8 @@ export const DEFAULT_UI: UiSettings = {
   newNoteKind: 'md',
   pasteImages: 'embed',
   spellcheck: true,
-  showCode: false
+  showCode: false,
+  quickCapture: true
 }
 
 /** One edited block of an HTML document: which element (by position) and its new inner HTML. */
@@ -349,6 +356,15 @@ export interface DocsApi {
   deleteAnnotation(path: string, id: string): Promise<Annotation[]>
   /** Records a review of a highlight's card; resolves with the document's highlights. */
   reviewAnnotation(path: string, id: string, grade: Grade): Promise<Annotation[]>
+  /** Time studied per document per day, review answers per day. */
+  studyStats(): Promise<StudyStats>
+  /** Quick capture window: adds the text to the inbox; resolves with the file's name. */
+  captureSave(text: string): Promise<string>
+  captureHide(): void
+  /** The quick capture window was shown again; returns a function that stops listening. */
+  onCaptureShow(cb: () => void): () => void
+  /** Adds time studied on a document (today). */
+  addStudyTime(path: string, seconds: number): Promise<StudyStats>
   /** Bookmarks of a book, in reading order. */
   bookmarks(path: string): Promise<Bookmark[]>
   /** Adds a bookmark; resolves with the book's bookmarks. */
@@ -396,7 +412,9 @@ export interface DocsApi {
   /** Asks where to save a text file the renderer made (exported notes). Null when cancelled. */
   saveTextFile(file: { title: string; name: string; ext: 'md' | 'csv'; content: string }): Promise<string | null>
   /** Wiki links and task lines of every Markdown note, by document id (see shared/md-scan.ts). */
-  scanNotes(): Promise<Record<string, MdScan>>
+  scanNotes(): Promise<Record<string, ScannedNote>>
+  /** Records a review of a {{c1::…}} card of a note; resolves with the note's card reviews. */
+  reviewCloze(path: string, key: string, grade: Grade): Promise<Record<string, ReviewState>>
   /** Ticks or clears a task line; refused when the line changed. Resolves with the file's new mtime. */
   setTodo(id: string, line: number, text: string, done: boolean): Promise<number>
   /** Merges a backup file into the current data. Resolves with how many documents it had, or null if cancelled. */

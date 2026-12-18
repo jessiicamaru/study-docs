@@ -13,10 +13,55 @@ export interface MdTodo {
   done: boolean
 }
 
+/**
+ * A fill-in-the-blank card written in a note: {{c1::TCP}} (or {{c1::TCP::gợi ý}}). Every cN of a
+ * line is one card: those parts are hidden, the other cloze parts of the line are shown.
+ */
+export interface MdCloze {
+  /** Stays the same while the hidden words stay the same ("c1:TCP"). */
+  key: string
+  n: number
+  line: number
+  /** The whole line, as written. */
+  text: string
+  answers: string[]
+}
+
 export interface MdScan {
   /** Targets of the wiki links, as written (without the "|label" and "#part"). */
   links: string[]
   todos: MdTodo[]
+  clozes: MdCloze[]
+}
+
+/** {{c1::answer}} or {{c1::answer::hint}}. */
+export const CLOZE = /\{\{c(\d{1,2})::(.+?)(?:::(.*?))?\}\}/g
+
+/** The cloze cards of one line. */
+export function lineClozes(line: string, lineNo: number): MdCloze[] {
+  const byN = new Map<number, string[]>()
+  for (const m of line.matchAll(CLOZE)) {
+    const n = Number(m[1])
+    const answer = m[2].trim()
+    if (!answer) continue
+    byN.set(n, [...(byN.get(n) ?? []), answer])
+  }
+  return [...byN].map(([n, answers]) => ({ key: `c${n}:${answers.join('|').slice(0, 120)}`, n, line: lineNo, text: line, answers }))
+}
+
+/** Leading list marker, checkbox, heading or quote sign of a line (not part of a card). */
+const LEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|#{1,6}\s+|>\s*)/
+
+/**
+ * A cloze line as Markdown, with card `n` hidden ("[…]" or "[hint]") or shown (in bold); the other
+ * cloze parts are plain text.
+ */
+export function clozeSide(line: string, n: number, side: 'question' | 'answer'): string {
+  return line.replace(LEAD, '').replace(CLOZE, (_all, num: string, answer: string, hint?: string) => {
+    if (Number(num) !== n) return answer
+    if (side === 'answer') return `**${answer}**`
+    return `**[${hint?.trim() || '…'}]**`
+  })
 }
 
 export interface WikiLink {
@@ -55,6 +100,7 @@ export function scanMarkdown(text: string): MdScan {
   const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, (fm) => '\n'.repeat(fm.split('\n').length - 1))
   const links: string[] = []
   const todos: MdTodo[] = []
+  const clozes: MdCloze[] = []
   for (const [i, line] of proseLines(body)) {
     const plain = line.replace(/`[^`]*`/g, '')
     for (const m of plain.matchAll(WIKI)) {
@@ -63,8 +109,9 @@ export function scanMarkdown(text: string): MdScan {
     }
     const todo = TODO_LINE.exec(line)
     if (todo && todo[4].trim()) todos.push({ line: i, text: todo[4].trim(), done: todo[2] !== ' ' })
+    if (plain.includes('{{c')) for (const c of lineClozes(plain, i)) if (!clozes.some((x) => x.key === c.key)) clozes.push(c)
   }
-  return { links, todos }
+  return { links, todos, clozes }
 }
 
 /** The same line with its checkbox ticked or cleared; null when it is no longer a task line. */

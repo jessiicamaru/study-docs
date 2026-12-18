@@ -135,7 +135,8 @@ export function sanitizeUi(ui: Partial<UiSettings>): UiSettings {
     newNoteKind: pick(ui.newNoteKind, ['md', 'html'] as const, DEFAULT_UI.newNoteKind),
     pasteImages: pick(ui.pasteImages, ['embed', 'assets'] as const, DEFAULT_UI.pasteImages),
     spellcheck: typeof ui.spellcheck === 'boolean' ? ui.spellcheck : DEFAULT_UI.spellcheck,
-    showCode: typeof ui.showCode === 'boolean' ? ui.showCode : DEFAULT_UI.showCode
+    showCode: typeof ui.showCode === 'boolean' ? ui.showCode : DEFAULT_UI.showCode,
+    quickCapture: typeof ui.quickCapture === 'boolean' ? ui.quickCapture : DEFAULT_UI.quickCapture
   }
 }
 

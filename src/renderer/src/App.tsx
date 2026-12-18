@@ -19,6 +19,7 @@ import AllNotesView from './components/AllNotesView'
 import TodayView from './components/TodayView'
 import TodosView from './components/TodosView'
 import ReviewView from './components/ReviewView'
+import StudyTimer from './components/StudyTimer'
 import type { CalDocRef } from '../../shared/calendar'
 
 export type StatusFilter = StudyStatus | 'all'
@@ -865,6 +866,7 @@ export default function App() {
         tagMode={tagMode}
         onTagMode={setTagMode}
         onPin={(id, pin) => updateMeta(id, { pinned: pin ? Date.now() : 0 })}
+        timer={<StudyTimer docPath={view === 'docs' && current ? (activePane === 'side' && sideDoc ? sideDoc.path : current.path) : null} onError={notify} />}
         selected={selected}
         onOpen={(id, newTab) => void openDoc(id, '', false, newTab)}
         appInfo={appInfo}
@@ -937,6 +939,7 @@ export default function App() {
             notes={lib?.notes ?? {}}
             onReviewed={(path, items) => setLib((l) => l && { ...l, notes: { ...l.notes, [path]: items } })}
             onOpenAnnotation={(path, id) => void openAnnotation(path, id)}
+            onOpenDoc={(path) => void openDoc(path)}
             onClose={() => changeView('today')}
             onError={notify}
           />

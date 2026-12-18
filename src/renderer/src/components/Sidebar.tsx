@@ -32,6 +32,8 @@ export interface SearchHit {
 }
 
 interface Props {
+  /** The study timer, shown above the version line. */
+  timer?: React.ReactNode
   lib: LibrarySnapshot | null
   docs: DocEntry[]
   hits: SearchHit[] | null
@@ -277,6 +279,7 @@ export default function Sidebar(props: Props) {
 
       {menu && <TreeMenu target={menu} files={props.files} pinned={menu.kind === 'doc' && isPinned(menu.doc.path)} onPin={props.onPin} onClose={() => setMenu(null)} />}
 
+      {props.timer}
       {props.appInfo && (
         <div className="sidebar-foot">
           <span>Study Docs v{props.appInfo.version}</span>

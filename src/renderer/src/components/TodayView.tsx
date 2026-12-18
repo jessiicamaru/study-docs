@@ -3,13 +3,14 @@
 // notes made since yesterday, and documents opened lately. Shown when no document is open.
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Annotation, DocEntry, DocMeta, StudyStatus } from '../../../shared/types'
+import type { Annotation, DocEntry, DocMeta, ScannedNote, StudyStatus } from '../../../shared/types'
 import { colorHex, formatShortDate, formatTimeRange, ymd, ymdhm, type CalOccurrence } from '../../../shared/calendar'
 import { getLanguage, t } from '../../../shared/i18n'
 import { kindLabel } from '../lib/docs'
 import { timeAgo } from '../lib/ui'
 import { orderClasses, todayData, type DocWhen } from '../lib/today'
 import { dueCards } from '../lib/review'
+import { dayKey, durationLabel, emptyStats, reviewStreak, secondsOn, type StudyStats } from '../../../shared/study-stats'
 import { NoteText, colorCss } from './Annotations'
 
 interface Props {
@@ -92,7 +93,32 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
   }, [])
 
   const data = useMemo(() => todayData(docs, meta, recent, notes), [docs, meta, recent, notes])
-  const cards = useMemo(() => dueCards(docs, notes), [docs, notes])
+  const [scans, setScans] = useState<Record<string, ScannedNote>>({})
+  const [stats, setStats] = useState<StudyStats>(emptyStats)
+  useEffect(() => {
+    let alive = true
+    window.api
+      .scanNotes()
+      .then((s) => alive && setScans(s))
+      .catch(() => {})
+    window.api
+      .studyStats()
+      .then((s) => alive && setStats(s))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  const cards = useMemo(() => dueCards(docs, notes, scans), [docs, notes, scans])
+  const today = dayKey(Date.now())
+  const studied = useMemo(() => {
+    const byPath = new Map(docs.map((d) => [d.path, d]))
+    return Object.entries(stats.time[today] ?? {})
+      .map(([path, sec]) => ({ doc: byPath.get(path), sec }))
+      .filter((x): x is { doc: DocEntry; sec: number } => !!x.doc && x.sec >= 60)
+      .sort((a, b) => b.sec - a.sec)
+  }, [stats, today, docs])
+  const streak = reviewStreak(stats, Date.now())
   const byId = useMemo(() => new Map(docs.map((d) => [d.path, d])), [docs])
   const now = new Date()
   const lang = getLanguage() === 'en' ? 'en-GB' : 'vi-VN'
@@ -168,22 +194,44 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
         )}
       </section>
 
-      {cards.total > 0 && (
-        <section className="today-section today-review">
-          <h3>{t('Ôn tập')}</h3>
-          <div className="today-review-box">
-            <span>
-              {cards.cards.length
-                ? t('{0} thẻ đến hạn ({1} ôn lại, {2} mới)', { 0: cards.cards.length, 1: cards.review, 2: cards.fresh })
-                : t('Không có thẻ nào đến hạn hôm nay. Ngày mai có {0} thẻ.', { 0: cards.tomorrow })}
-            </span>
-            {cards.cards.length > 0 && (
-              <button className="btn primary small" onClick={onStartReview}>
-                {t('Bắt đầu ôn')}
-              </button>
-            )}
-          </div>
-        </section>
+      {(cards.total > 0 || studied.length > 0) && (
+        <div className="today-study">
+          {cards.total > 0 && (
+            <section className="today-section today-review">
+              <h3>{t('Ôn tập')}</h3>
+              <div className="today-review-box">
+                <span>
+                  {cards.cards.length
+                    ? t('{0} thẻ đến hạn ({1} ôn lại, {2} mới)', { 0: cards.cards.length, 1: cards.review, 2: cards.fresh })
+                    : t('Không có thẻ nào đến hạn hôm nay. Ngày mai có {0} thẻ.', { 0: cards.tomorrow })}
+                  {streak > 0 && <span className="today-streak" title={t('Số ngày ôn liên tục')}>🔥 {t('{0} ngày liên tục', { 0: streak })}</span>}
+                </span>
+                {cards.cards.length > 0 && (
+                  <button className="btn primary small" onClick={onStartReview}>
+                    {t('Bắt đầu ôn')}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+          {studied.length > 0 && (
+            <section className="today-section today-time">
+              <h3>
+                {t('Đã học hôm nay')} <span className="today-time-total">{durationLabel(secondsOn(stats, today), t)}</span>
+              </h3>
+              <ul className="today-time-list">
+                {studied.slice(0, 5).map(({ doc, sec }) => (
+                  <li key={doc.path}>
+                    <button className="link-btn" onClick={() => onOpen(doc.path)}>
+                      {doc.title}
+                    </button>
+                    <span>{durationLabel(sec, t)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
       )}
 
       <div className="today-grid">

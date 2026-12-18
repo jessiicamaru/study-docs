@@ -301,7 +301,18 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
               onChange={(v) => set('spellcheck', v === 'on')}
             />
           </Row>
+          <Row label={t('Ghi nhanh (Ctrl+Shift+Space)')}>
+            <Segmented
+              value={ui.quickCapture ? 'on' : 'off'}
+              options={[
+                ['on', t('Bật')],
+                ['off', t('Tắt')]
+              ]}
+              onChange={(v) => set('quickCapture', v === 'on')}
+            />
+          </Row>
           <p className="hint">{t('Ctrl+N tạo bài mới; chuột phải vào thư mục hoặc bài để tạo, đổi tên (F2), xoá; kéo bài hoặc thư mục thả vào thư mục khác để chuyển. Ảnh nhúng vào file được thu nhỏ và nén, nên một bài luôn đi kèm đủ ảnh của nó.')}</p>
+          <p className="hint">{t('Ghi nhanh: khi app đang mở (kể cả thu nhỏ), bấm Ctrl+Shift+Space ở bất cứ đâu để ghi một ý; ý đó được thêm vào "Hộp thư.md" trong thư mục tài liệu đầu tiên, kèm ngày giờ.')}</p>
           <p className="hint">{t('Kiểm tra chính tả tiếng Anh (bộ kiểm tra của Windows, offline): từ viết sai có gạch đỏ khi viết bài và ghi chú; chuột phải vào từ đó để xem gợi ý sửa hoặc thêm vào từ điển. Chữ tiếng Việt cũng bị gạch: tắt ở đây nếu bạn viết tiếng Việt nhiều. Chỉ là chính tả, không kiểm tra ngữ pháp.')}</p>
         </section>
         </>

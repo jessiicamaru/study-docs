@@ -2807,6 +2807,95 @@ try {
   await page.click('.side-bar .icon-btn[title="Đóng bài bên cạnh"]')
   await page.waitForSelector('.doc-pane.side', { state: 'detached' })
   check((await page.textContent('.doc-path')) === REACT, 'closing the right one keeps the left one open')
+
+  step('60. Study timer counts time for the open document; cloze cards {{c1::…}}; review stats; quick notes into the inbox')
+  // The timer (sidebar foot): a few seconds of study go to the document being read.
+  const studyDocId = await page.evaluate(async (id) => id, ids[REACT])
+  await page.click('.study-timer .timer-start')
+  await page.waitForSelector('.study-timer.focus .timer-clock')
+  const clockText = await page.textContent('.study-timer .timer-clock')
+  await page.waitForTimeout(2600)
+  await page.click('.study-timer .icon-btn[title="Tạm dừng"]')
+  const studied = await (async () => {
+    for (let i = 0; i < 50; i++) {
+      const st = await page.evaluate(() => window.api.studyStats())
+      const sec = Object.values(st.time).reduce((a, d) => a + (d[studyDocId] ?? 0), 0)
+      if (sec > 0) return sec
+      await page.waitForTimeout(100)
+    }
+    return 0
+  })()
+  check(clockText.startsWith('24:') || clockText === '25:00', `the timer counts down from 25 minutes (${clockText})`)
+  check(studied >= 1, `paused: the time goes to the document being read (${Math.round(studied)} s)`)
+  await page.click('.study-timer .icon-btn[title="Dừng"]')
+  await page.waitForSelector('.study-timer.idle')
+  await page.evaluate((id) => window.api.addStudyTime(id, 25 * 60), studyDocId)
+
+  // A cloze line in a note: marked in the page, and a card in the review.
+  writeFileSync(file('Ôn tập tuần.md'), read('Ôn tập tuần.md') + '\n- Hook {{c1::useEffect}} chạy sau khi vẽ\n')
+  for (let i = 0; i < 50; i++) {
+    const scans = await page.evaluate(() => window.api.scanNotes())
+    if (Object.values(scans).some((x) => x.clozes.length)) break
+    await page.waitForTimeout(150)
+  }
+  await openDoc('Ôn tập tuần')
+  await page.waitForSelector('.md-body .cloze, .markdown .cloze, .cloze')
+  check((await page.textContent('.cloze')) === 'useEffect', 'a {{c1::…}} blank shows as the word, marked')
+
+  await page.click('.sidebar-head .icon-btn[title="Hôm nay"]')
+  await page.waitForSelector('.today-review-box')
+  const timeShown = await page.locator('.today-time .today-time-list li').count()
+  check(timeShown >= 1 && (await page.textContent('.today-time h3')).includes('phút'), 'Today says how long each document was studied')
+  await page.click('.today-review-box .btn:has-text("Bắt đầu ôn")')
+  await page.waitForSelector('.review-card')
+  let clozeSeen = ''
+  for (let i = 0; i < 40; i++) {
+    if (await page.locator('.review-end').count()) break
+    if (await page.locator('.cloze-card').count()) {
+      clozeSeen = await page.textContent('.cloze-card')
+      await page.keyboard.press('Space')
+      await page.waitForSelector('.review-grades')
+      clozeSeen += ' => ' + (await page.textContent('.cloze-card strong'))
+      await page.keyboard.press('3')
+      break
+    }
+    await page.keyboard.press('Space')
+    await page.waitForSelector('.review-grades')
+    await page.keyboard.press('3')
+    await page.waitForTimeout(150)
+  }
+  check(clozeSeen.includes('[…]') && clozeSeen.endsWith('useEffect') && !clozeSeen.startsWith('useEffect'), `a cloze card hides the word, then shows it (${clozeSeen})`)
+  const clozeReviewed = await (async () => {
+    for (let i = 0; i < 50; i++) {
+      const scans = await page.evaluate(() => window.api.scanNotes())
+      if (Object.values(scans).some((x) => x.clozeReviews && Object.keys(x.clozeReviews).length)) return true
+      await page.waitForTimeout(100)
+    }
+    return false
+  })()
+  check(clozeReviewed, 'its review is kept with the note')
+  // Finish the round to see the stats.
+  for (let i = 0; i < 40 && !(await page.locator('.review-end').count()); i++) {
+    await page.keyboard.press('Space')
+    await page.waitForSelector('.review-grades')
+    await page.keyboard.press('3')
+    await page.waitForTimeout(150)
+  }
+  await page.waitForSelector('.review-stats')
+  await page.screenshot({ path: shot('60-stats') })
+  const tiles = await page.$$eval('.stat-tile b', (els) => els.map((e) => e.textContent))
+  check(Number(tiles[0]) >= 1 && Number(tiles[1]) >= 2 && tiles[2].endsWith('%'), `stats: streak, answers today, share remembered (${tiles.join(', ')})`)
+  check((await page.locator('.mini-bars span').count()) === 21, 'charts of the last 14 days and the next 7')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.today')
+
+  // Quick notes: kept in "Hộp thư.md" in the first folder, newest last.
+  const inboxName = await page.evaluate(() => window.api.captureSave('Hỏi thầy về NAT\nvà PAT'))
+  await page.evaluate(() => window.api.captureSave('Ý thứ hai'))
+  const inbox = read('Hộp thư.md')
+  check(inboxName === 'Hộp thư.md' && inbox.startsWith('# Hộp thư') && /- \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} — Hỏi thầy về NAT\n  và PAT\n- .* — Ý thứ hai\n$/.test(inbox), 'quick notes go into the inbox with the date and time')
+  await page.waitForSelector('.doc-list .row.doc >> text=Hộp thư', { timeout: 10000 })
+  check(true, 'the inbox shows in the list')
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)
