@@ -2896,6 +2896,8 @@ try {
   check(inboxName === 'Hộp thư.md' && inbox.startsWith('# Hộp thư') && /- \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} — Hỏi thầy về NAT\n  và PAT\n- .* — Ý thứ hai\n$/.test(inbox), 'quick notes go into the inbox with the date and time')
   await page.waitForSelector('.doc-list .row.doc >> text=Hộp thư', { timeout: 10000 })
   check(true, 'the inbox shows in the list')
+  const captureStatus = await page.evaluate(async () => ({ ui: (await window.api.getUiSettings()).captureShortcut, ...(await window.api.quickCaptureStatus()) }))
+  check(captureStatus.ui === false && !captureStatus.on && !captureStatus.registered, 'the global shortcut is off until turned on in Settings')
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

@@ -195,7 +195,7 @@ export interface UiSettings {
   /** List code and data files (.py, .json, .sql...) in the sidebar. Off for folders with projects in them. */
   showCode: boolean
   /** Ctrl+Shift+Space anywhere in Windows opens a small box to note a thought (into "Hộp thư.md"). */
-  quickCapture: boolean
+  captureShortcut: boolean
 }
 
 export const DEFAULT_UI: UiSettings = {
@@ -212,7 +212,8 @@ export const DEFAULT_UI: UiSettings = {
   pasteImages: 'embed',
   spellcheck: true,
   showCode: false,
-  quickCapture: true
+  // Off until turned on: the shortcut is taken for all of Windows (other apps use it too).
+  captureShortcut: false
 }
 
 /** One edited block of an HTML document: which element (by position) and its new inner HTML. */
@@ -361,6 +362,8 @@ export interface DocsApi {
   /** Quick capture window: adds the text to the inbox; resolves with the file's name. */
   captureSave(text: string): Promise<string>
   captureHide(): void
+  /** Whether quick capture is on, and whether its shortcut could be had (another app may hold it). */
+  quickCaptureStatus(): Promise<{ on: boolean; registered: boolean }>
   /** The quick capture window was shown again; returns a function that stops listening. */
   onCaptureShow(cb: () => void): () => void
   /** Adds time studied on a document (today). */

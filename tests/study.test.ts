@@ -80,3 +80,37 @@ describe('quick capture', () => {
     expect(appendText('# Hộp thư\n', '- b\n')).toBe('- b\n')
   })
 })
+
+describe('study stats in backups', async () => {
+  const { StudyStatsStore } = await import('../src/main/study-stats-store')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  it('restoring keeps the larger count per day (twice adds nothing)', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'sd-stats-'))
+    try {
+      const store = await StudyStatsStore.open(dir)
+      await store.addTime('r/a.md', 300, NOW)
+      await store.addReview('good', NOW)
+      const backup: StudyStats = { time: { [dayKey(NOW)]: { 'r/a.md': 120, 'r/b.md': 600 }, '2026-01-02': { 'r/a.md': 60 } }, reviews: { [dayKey(NOW)]: { good: 3 } } }
+      await store.merge(backup)
+      await store.merge(backup)
+      const again = await StudyStatsStore.open(dir)
+      expect(again.get().time[dayKey(NOW)]).toEqual({ 'r/a.md': 300, 'r/b.md': 600 })
+      expect(again.get().time['2026-01-02']).toEqual({ 'r/a.md': 60 })
+      expect(again.get().reviews[dayKey(NOW)]).toEqual({ good: 3 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('quick capture setting', async () => {
+  const { DEFAULT_UI } = await import('../src/shared/types')
+  const { sanitizeUi } = await import('../src/main/storage')
+  it('is off unless turned on; the v0.31.0 key (on by default then) is ignored', () => {
+    expect(DEFAULT_UI.captureShortcut).toBe(false)
+    expect(sanitizeUi({ quickCapture: true } as never).captureShortcut).toBe(false)
+    expect(sanitizeUi({ captureShortcut: true } as never).captureShortcut).toBe(true)
+  })
+})

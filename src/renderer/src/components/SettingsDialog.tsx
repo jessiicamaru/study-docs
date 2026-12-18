@@ -303,16 +303,17 @@ export default function SettingsDialog({ ui, onChange, onClose, roots, onAddFold
           </Row>
           <Row label={t('Ghi nhanh (Ctrl+Shift+Space)')}>
             <Segmented
-              value={ui.quickCapture ? 'on' : 'off'}
+              value={ui.captureShortcut ? 'on' : 'off'}
               options={[
                 ['on', t('Bật')],
                 ['off', t('Tắt')]
               ]}
-              onChange={(v) => set('quickCapture', v === 'on')}
+              onChange={(v) => set('captureShortcut', v === 'on')}
             />
           </Row>
+          <CaptureShortcutWarning on={ui.captureShortcut} />
           <p className="hint">{t('Ctrl+N tạo bài mới; chuột phải vào thư mục hoặc bài để tạo, đổi tên (F2), xoá; kéo bài hoặc thư mục thả vào thư mục khác để chuyển. Ảnh nhúng vào file được thu nhỏ và nén, nên một bài luôn đi kèm đủ ảnh của nó.')}</p>
-          <p className="hint">{t('Ghi nhanh: khi app đang mở (kể cả thu nhỏ), bấm Ctrl+Shift+Space ở bất cứ đâu để ghi một ý; ý đó được thêm vào "Hộp thư.md" trong thư mục tài liệu đầu tiên, kèm ngày giờ.')}</p>
+          <p className="hint">{t('Ghi nhanh (tắt sẵn): khi bật, app giữ Ctrl+Shift+Space cho toàn Windows, kể cả khi đang thu nhỏ. Bấm ở bất cứ đâu để ghi một ý; ý đó được thêm vào "Hộp thư.md" trong thư mục tài liệu đầu tiên, kèm ngày giờ. Phím này khi đó không dùng được trong app khác (VS Code dùng nó để gợi ý tham số).')}</p>
           <p className="hint">{t('Kiểm tra chính tả tiếng Anh (bộ kiểm tra của Windows, offline): từ viết sai có gạch đỏ khi viết bài và ghi chú; chuột phải vào từ đó để xem gợi ý sửa hoặc thêm vào từ điển. Chữ tiếng Việt cũng bị gạch: tắt ở đây nếu bạn viết tiếng Việt nhiều. Chỉ là chính tả, không kiểm tra ngữ pháp.')}</p>
         </section>
         </>
@@ -623,5 +624,37 @@ function RecoverySection({ items, onError, onInfo }: { items: RecoveryItem[]; on
         </div>
       ))}
     </section>
+  )
+}
+
+/**
+ * Quick capture is on but another program holds Ctrl+Shift+Space: say so (the setting alone would
+ * still read "Bật"). Asked again a moment after the setting changes (it is saved after a pause).
+ */
+function CaptureShortcutWarning({ on }: { on: boolean }) {
+  const [taken, setTaken] = useState(false)
+  useEffect(() => {
+    if (!on) {
+      setTaken(false)
+      return
+    }
+    let alive = true
+    const ask = (): void => {
+      window.api
+        .quickCaptureStatus()
+        .then((s) => alive && setTaken(s.on && !s.registered))
+        .catch(() => {})
+    }
+    const id = setTimeout(ask, 500)
+    return () => {
+      alive = false
+      clearTimeout(id)
+    }
+  }, [on])
+  if (!taken) return null
+  return (
+    <p className="name-error" role="alert">
+      {t('Ctrl+Shift+Space đang được một chương trình khác dùng (ví dụ VS Code hoặc bộ gõ), nên ghi nhanh chưa chạy. Tắt phím đó ở chương trình kia rồi tắt / bật lại ở đây.')}
+    </p>
   )
 }

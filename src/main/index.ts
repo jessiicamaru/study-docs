@@ -30,10 +30,10 @@ import { looksLikeSameFolder, matchScore, remapEntries, type Remembered } from '
 import { decodeUtf8Strict } from './text-file'
 import { scanMarkdown, setTodoDone, type MdScan } from '../shared/md-scan'
 import type { ScannedNote } from '../shared/types'
-import { GRADES, schedule, type Grade } from '../shared/srs'
+import { cleanReview, GRADES, schedule, type Grade, type ReviewState } from '../shared/srs'
 import { StudyStatsStore } from './study-stats-store'
 import { appendText, CAPTURE_SHORTCUT, captureEntry, INBOX_FILE, inboxHeader } from './quick-capture'
-import { emptyStats } from '../shared/study-stats'
+import { cleanStats, emptyStats, type StudyStats } from '../shared/study-stats'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow, startAutoUpdate } from './updater'
 import { getLanguage, setLanguage, t } from '../shared/i18n'
 import { CalendarStore, nextStart, previewStarts, type CalendarBackup, type StoredLink } from './calendar-store'
@@ -1448,6 +1448,8 @@ interface BackupFile {
   folders: { path: string; loose: boolean; meta: Record<string, unknown>; notes: Record<string, unknown> }[]
   /** The calendar and the documents linked to it (since v0.12). */
   calendar?: CalendarBackup
+  /** Time studied and review answers per day (since v0.31.1). */
+  study?: StudyStats
 }
 
 /** Everything in the data folder, also of folders that are not in the workspace right now. */
@@ -1475,7 +1477,15 @@ async function exportData(): Promise<BackupFile> {
     const notes = open?.notes ? open.notes.all() : await readDocs(path.join(base, key, 'notes.json'))
     if (Object.keys(meta).length || Object.keys(notes).length) folders.push({ path: folderPath, loose: open?.loose ?? !!info.loose, meta, notes })
   }
-  return { app: 'study-docs', kind: 'backup', version: 1, exported: new Date().toISOString(), folders, ...(calendar ? { calendar: calendar.backup() } : {}) }
+  return {
+    app: 'study-docs',
+    kind: 'backup',
+    version: 1,
+    exported: new Date().toISOString(),
+    folders,
+    ...(calendar ? { calendar: calendar.backup() } : {}),
+    ...(studyStats ? { study: studyStats.get() } : {})
+  }
 }
 
 /** Merges a backup into the current data (nothing current is lost). Returns how many documents it had. */
@@ -1505,7 +1515,7 @@ async function importData(raw: string): Promise<number> {
     }
     const cleanNotes: Parameters<NotesStore['importDocs']>[0] = {}
     for (const [rel, e] of Object.entries(folder.notes ?? {})) {
-      const v = e as { items?: Partial<Annotation>[]; docNote?: { text?: unknown; updated?: unknown }; hash?: unknown; name?: unknown }
+      const v = e as { items?: Partial<Annotation>[]; docNote?: { text?: unknown; updated?: unknown }; cloze?: unknown; hash?: unknown; name?: unknown }
       if (!v || typeof v !== 'object') continue
       const items: Annotation[] = []
       for (const item of Array.isArray(v.items) ? v.items : []) {
@@ -1517,8 +1527,17 @@ async function importData(raw: string): Promise<number> {
         }
       }
       const text = typeof v.docNote?.text === 'string' ? v.docNote.text.slice(0, 50000) : ''
+      // Reviews of the {{c1::…}} cards of a note.
+      const cloze: Record<string, ReviewState> = {}
+      if (v.cloze && typeof v.cloze === 'object') {
+        for (const [k, r] of Object.entries(v.cloze as Record<string, unknown>).slice(0, 5000)) {
+          const clean = cleanReview(r)
+          if (clean) cloze[k.slice(0, 200)] = clean
+        }
+      }
       cleanNotes[rel] = {
         items,
+        ...(Object.keys(cloze).length ? { cloze } : {}),
         ...(text ? { docNote: { text, updated: typeof v.docNote?.updated === 'number' ? v.docNote.updated : 0 } } : {}),
         ...(typeof v.hash === 'string' ? { hash: v.hash } : {}),
         ...(typeof v.name === 'string' ? { name: v.name } : {})
@@ -1558,6 +1577,7 @@ async function importData(raw: string): Promise<number> {
     n += new Set([...Object.keys(cleanMeta), ...Object.keys(cleanNotes)]).size
   }
   if (backup.calendar && typeof backup.calendar === 'object' && calendar) n += await calendar.merge(backup.calendar)
+  if (backup.study && studyStats) await studyStats.merge(cleanStats(backup.study))
   return n
 }
 
@@ -2151,6 +2171,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('capture:save', (_e, text: unknown) => saveCapture(String(text ?? '').slice(0, 20000)))
   ipcMain.on('capture:hide', () => captureWin?.hide())
+  ipcMain.handle('capture:status', () => captureState)
   ipcMain.handle('study:get', () => studyStats?.get() ?? emptyStats())
   ipcMain.handle('study:addTime', async (_e, id: string, seconds: number) => {
     if (!locate(String(id))) return studyStats?.get() ?? emptyStats()
@@ -2289,7 +2310,7 @@ function registerIpc(): void {
     pageAccent = clean.accent
     setLanguage(clean.language)
     applySpellcheck(clean.spellcheck)
-    applyQuickCapture(clean.quickCapture)
+    applyQuickCapture(clean.captureShortcut)
     return clean
   })
 
@@ -2454,11 +2475,14 @@ function placeCapture(): void {
   captureWin.webContents.send('capture:show')
 }
 
+let captureState = { on: false, registered: false }
+
+/** Takes (or gives back) the shortcut. Another program may already hold it: then it is not had. */
 function applyQuickCapture(on: boolean): void {
-  globalShortcut.unregister(CAPTURE_SHORTCUT)
-  if (!on) return
-  // Another program may already use it: then it simply is not available.
-  if (!globalShortcut.register(CAPTURE_SHORTCUT, showCapture)) console.warn('quick capture: shortcut taken')
+  if (captureState.registered) globalShortcut.unregister(CAPTURE_SHORTCUT)
+  const registered = on && globalShortcut.register(CAPTURE_SHORTCUT, showCapture)
+  if (on && !registered) console.warn('quick capture: shortcut taken')
+  captureState = { on, registered }
 }
 
 /** Adds a captured thought to "Hộp thư.md" in the first workspace folder. Resolves with its name. */
@@ -2739,7 +2763,7 @@ if (!app.requestSingleInstanceLock()) {
     blockNetworkForPrinting()
     const startUi = await loadUiSettings()
     applySpellcheck(startUi.spellcheck)
-    applyQuickCapture(startUi.quickCapture)
+    applyQuickCapture(startUi.captureShortcut)
     nativeTheme.themeSource = startUi.theme
     pageAccent = startUi.accent
     setLanguage(startUi.language)

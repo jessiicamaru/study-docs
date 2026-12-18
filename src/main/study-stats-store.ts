@@ -60,6 +60,23 @@ export class StudyStatsStore {
     })
   }
 
+  /**
+   * Adds a backup's numbers. For each day (and document, and grade) the larger count is kept, so
+   * restoring the same backup twice, or one taken from this data, adds nothing.
+   */
+  merge(other: StudyStats): Promise<StudyStats> {
+    return this.change((st) => {
+      for (const [day, docs] of Object.entries(other.time)) {
+        const mine = (st.time[day] ??= {})
+        for (const [id, sec] of Object.entries(docs)) mine[id] = Math.max(mine[id] ?? 0, sec)
+      }
+      for (const [day, grades] of Object.entries(other.reviews)) {
+        const mine = (st.reviews[day] ??= {})
+        for (const [g, n] of Object.entries(grades) as [keyof typeof grades, number][]) mine[g] = Math.max(mine[g] ?? 0, n)
+      }
+    })
+  }
+
   /** A document was renamed or moved: its time goes with it. */
   moveDocs(moves: [string, string][]): Promise<StudyStats> {
     if (!moves.length) return Promise.resolve(this.stats)

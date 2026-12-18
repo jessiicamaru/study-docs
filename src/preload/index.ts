@@ -57,6 +57,7 @@ const api: DocsApi = {
   studyStats: () => ipcRenderer.invoke('study:get'),
   captureSave: (text) => ipcRenderer.invoke('capture:save', text),
   captureHide: () => ipcRenderer.send('capture:hide'),
+  quickCaptureStatus: () => ipcRenderer.invoke('capture:status'),
   onCaptureShow: (cb) => {
     const listener = (): void => cb()
     ipcRenderer.on('capture:show', listener)
