@@ -7,6 +7,7 @@ import type { Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { t } from '../../../shared/i18n'
 import { normalize } from './docs'
+import type { WikiDoc } from '../../../shared/md-scan'
 
 interface Item {
   label: string
@@ -34,8 +35,47 @@ function items(onImage: () => void): Item[] {
   ]
 }
 
-/** "/" menu; `onImage` opens the picture picker. */
-export function slashMenu(onImage: () => void): Extension {
+/** Documents suggested after "[[": by name, accents optional, at most this many. */
+const MAX_WIKI = 30
+
+/**
+ * "[[" then a few letters: the documents whose title or file name contain them. Picking one
+ * writes "[[Its title]]" (its file name when another document has the same title).
+ */
+function wikiSource(docs: () => WikiDoc[]) {
+  return (context: CompletionContext): CompletionResult | null => {
+    const line = context.state.doc.lineAt(context.pos)
+    const before = context.state.sliceDoc(line.from, context.pos)
+    const m = /\[\[([^[\]|#\n]{0,60})$/.exec(before)
+    if (!m) return null
+    const from = context.pos - m[1].length
+    const closed = context.state.sliceDoc(context.pos, context.pos + 2) === ']]'
+    const query = normalize(m[1].trim())
+    const all = docs()
+    const titles = new Map<string, number>()
+    for (const d of all) titles.set(normalize(d.title), (titles.get(normalize(d.title)) ?? 0) + 1)
+    const options: Completion[] = all
+      .filter((d) => !query || normalize(d.title).includes(query) || normalize(d.name).includes(query))
+      .sort((a, b) => Number(normalize(b.title).startsWith(query)) - Number(normalize(a.title).startsWith(query)) || a.title.localeCompare(b.title))
+      .slice(0, MAX_WIKI)
+      .map((d) => {
+        const text = (titles.get(normalize(d.title)) ?? 0) > 1 ? d.name.replace(/\.(md|markdown|html?)$/i, '') : d.title
+        return {
+          label: d.title,
+          detail: d.rel,
+          apply: (view: EditorView, _c: Completion, applyFrom: number, applyTo: number) => {
+            const insert = closed ? text : `${text}]]`
+            view.dispatch({ changes: { from: applyFrom, to: applyTo, insert }, selection: { anchor: applyFrom + insert.length + (closed ? 2 : 0) } })
+          }
+        }
+      })
+    if (!options.length) return null
+    return { from, options, filter: false }
+  }
+}
+
+/** "/" menu; `onImage` opens the picture picker. With `docs`, "[[" suggests documents too. */
+export function slashMenu(onImage: () => void, docs?: () => WikiDoc[]): Extension {
   const source = (context: CompletionContext): CompletionResult | null => {
     const line = context.state.doc.lineAt(context.pos)
     const before = context.state.sliceDoc(line.from, context.pos)
@@ -61,5 +101,5 @@ export function slashMenu(onImage: () => void): Extension {
     // Our own filtering (accents optional): CodeMirror must not filter again.
     return { from, options, filter: false }
   }
-  return autocompletion({ override: [source], icons: false, activateOnTyping: true, closeOnBlur: true })
+  return autocompletion({ override: docs ? [source, wikiSource(docs)] : [source], icons: false, activateOnTyping: true, closeOnBlur: true })
 }

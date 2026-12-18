@@ -28,6 +28,7 @@ import { isSameOrInside, labelRoots, normalizeRoot, pathKey, rootConflict, rootK
 import { canOpenWithDefaultApp } from './open-policy'
 import { looksLikeSameFolder, matchScore, remapEntries, type Remembered } from './relink'
 import { decodeUtf8Strict } from './text-file'
+import { scanMarkdown, setTodoDone, type MdScan } from '../shared/md-scan'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow, startAutoUpdate } from './updater'
 import { setLanguage, t } from '../shared/i18n'
 import { CalendarStore, nextStart, previewStarts, type CalendarBackup, type StoredLink } from './calendar-store'
@@ -1610,6 +1611,41 @@ async function writeDocChecked(rel: string, build: (current: string) => string, 
   return (await fs.stat(abs)).mtimeMs
 }
 
+// ---------- wiki links and task lines of every Markdown note ----------
+
+/** Scans kept until the file changes (by its mtime), so only edited notes are read again. */
+const mdScans = new Map<string, { mtime: number; scan: MdScan }>()
+const MAX_SCAN_BYTES = 2 * 1024 * 1024
+
+/** Wiki links and task lines of every .md note in the workspace, by document id. */
+async function scanNotes(): Promise<Record<string, MdScan>> {
+  const out: Record<string, MdScan> = {}
+  const seen = new Set<string>()
+  for (const r of roots) {
+    for (const d of r.docs) {
+      if (d.kind !== 'md' || d.size > MAX_SCAN_BYTES) continue
+      const id = `${r.key}/${d.path}`
+      const abs = locate(id)?.abs
+      if (!abs) continue
+      seen.add(abs)
+      const cached = mdScans.get(abs)
+      if (cached && cached.mtime === d.mtime) {
+        out[id] = cached.scan
+        continue
+      }
+      try {
+        const scan = scanMarkdown(await fs.readFile(abs, 'utf8'))
+        mdScans.set(abs, { mtime: d.mtime, scan })
+        out[id] = scan
+      } catch {
+        // Gone or unreadable right now: left out until the next scan.
+      }
+    }
+  }
+  for (const key of mdScans.keys()) if (!seen.has(key)) mdScans.delete(key)
+  return out
+}
+
 /**
  * The accent colour of the reading style of HTML notes (page-style.ts). Kept here, set at start
  * and when the settings change: a page being served must not wait on, or fail with, the
@@ -2174,6 +2210,29 @@ function registerIpc(): void {
     if (!abs || (kindOf(abs) !== 'md' && kindOf(abs) !== 'html')) throw new Error(t('Chỉ sửa được file .md / .html trong thư mục tài liệu.'))
     return abs
   }
+  ipcMain.handle('notes:scan', () => scanNotes())
+  /** Ticks or clears one task line, if that line still says what the page showed. */
+  ipcMain.handle('todos:set', async (_e, id: unknown, line: unknown, text: unknown, done: unknown) => {
+    const rel = String(id)
+    const abs = inLibrary(rel)
+    if (!abs) throw new Error(t('File nằm ngoài thư mục tài liệu'))
+    const n = Number(line)
+    const mtime = (await fs.stat(abs)).mtimeMs
+    mdScans.delete(abs) // read again on the next scan, even before the folder watcher sees the change
+    return writeDocChecked(
+      rel,
+      (current) => {
+        const eol = current.includes('\r\n') ? '\r\n' : '\n'
+        const lines = current.split(/\r?\n/)
+        const was = scanMarkdown(lines[n] ?? '').todos[0]
+        const next = Number.isInteger(n) && was?.text === String(text).trim() ? setTodoDone(lines[n], done === true) : null
+        if (next === null) throw new Error(t('Dòng việc này đã đổi trong bài. Danh sách đã được tải lại; hãy thử lại.'))
+        lines[n] = next
+        return lines.join(eol)
+      },
+      mtime
+    )
+  })
   ipcMain.handle('history:list', (_e, rel: string) => noteHistory.list(historyFile(rel)))
   ipcMain.handle('history:read', (_e, rel: string, id: number) => noteHistory.read(historyFile(rel), Number(id)))
   ipcMain.handle('history:restore', async (_e, rel: string, id: number, expectedMtime: number) => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { AppInfo, DocEntry, LibrarySnapshot, RootInfo, SearchResult, SearchStatus } from '../../../shared/types'
 import { WorkspaceMenu } from './WorkspaceMenu'
-import { buildTree, kindLabel, loadLocal, metaOf, pinnedDocs, saveLocal, STATUSES, type TagMode, type TreeFolder, DOC_DRAG_TYPE, FOLDER_DRAG_TYPE } from '../lib/docs'
+import { buildTree, folderProgress, kindLabel, loadLocal, metaOf, pinnedDocs, type FolderProgress, saveLocal, STATUSES, type TagMode, type TreeFolder, DOC_DRAG_TYPE, FOLDER_DRAG_TYPE } from '../lib/docs'
 import { timeAgo } from '../lib/ui'
 import type { StatusFilter } from '../App'
 import { t } from '../../../shared/i18n'
@@ -57,6 +57,9 @@ interface Props {
   /** "All notes" is shown instead of a document. */
   notesOpen: boolean
   onToggleNotes: () => void
+  /** "Việc cần làm" is shown instead of a document. */
+  todosOpen: boolean
+  onToggleTodos: () => void
   /** "Hôm nay" is shown instead of a document. */
   todayOpen: boolean
   onToggleToday: () => void
@@ -87,8 +90,10 @@ export default function Sidebar(props: Props) {
     e.stopPropagation()
     setMenu({ ...target, x: e.clientX, y: e.clientY } as MenuTarget)
   }
-  const tree = { files: props.files, openMenu }
+  const tree = { files: props.files, openMenu, progress: (id: string) => progress.get(id) }
   const pinned = useMemo(() => pinnedDocs(docs, meta), [docs, meta])
+  // Over every document, not only those the filters show.
+  const progress = useMemo(() => folderProgress(allDocs, meta), [allDocs, meta])
   const isPinned = (id: string): boolean => (meta[id]?.pinned ?? 0) > 0
 
   const statusCounts = useMemo(() => {
@@ -149,6 +154,9 @@ export default function Sidebar(props: Props) {
         </button>
         <button className={`icon-btn ${props.notesOpen ? 'active' : ''}`} title={t('Tất cả ghi chú')} aria-pressed={props.notesOpen} onClick={props.onToggleNotes}>
           <NotesIcon />
+        </button>
+        <button className={`icon-btn ${props.todosOpen ? 'active' : ''}`} title={t('Việc cần làm')} aria-pressed={props.todosOpen} onClick={props.onToggleTodos}>
+          <TodoIcon />
         </button>
         <button className="icon-btn" title={t('Cài đặt')} onClick={props.onOpenSettings}>
           <GearIcon />
@@ -319,6 +327,23 @@ function onListKey(e: React.KeyboardEvent<HTMLDivElement>, searchRef: RefObject<
   }
 }
 
+/** "3/10" and a thin bar on a folder: documents learned, of all in it (and below). */
+function ProgressBadge({ p }: { p: FolderProgress | undefined }) {
+  if (!p) return null
+  const pct = (n: number): string => `${(n / p.total) * 100}%`
+  const title = t('Đã thuộc {0} · Cần ôn {1} · Đang học {2} · Chưa học {3}', { 0: p.done, 1: p.review, 2: p.learning, 3: p.total - p.done - p.review - p.learning })
+  return (
+    <span className="folder-progress" title={title} aria-label={title}>
+      <span className="folder-bar">
+        <span className="bar-done" style={{ width: pct(p.done) }} />
+        <span className="bar-review" style={{ width: pct(p.review) }} />
+        <span className="bar-learning" style={{ width: pct(p.learning) }} />
+      </span>
+      {p.done}/{p.total}
+    </span>
+  )
+}
+
 function Chip(props: { active: boolean; onClick: () => void; className?: string; children: ReactNode }) {
   return (
     <button className={`chip ${props.className ?? ''} ${props.active ? 'active' : ''}`} onClick={props.onClick}>
@@ -334,7 +359,7 @@ interface TreeProps {
   onOpen: (p: string, newTab?: boolean) => void
   onRemoveRoot: (key: string) => void
   sort: 'name' | 'modified'
-  actions: { files: FileActions; openMenu: (e: React.MouseEvent, target: MenuItem) => void }
+  actions: { files: FileActions; openMenu: (e: React.MouseEvent, target: MenuItem) => void; progress: (id: string) => FolderProgress | undefined }
   showEmpty: boolean
 }
 
@@ -375,6 +400,7 @@ function Tree({ roots, docs, selected, onOpen, onRemoveRoot, sort, actions, show
             >
               <span className={`chevron ${open ? 'open' : ''}`}>▸</span>
               <span className="row-title">{f.name}</span>
+              <ProgressBadge p={actions.progress(f.path)} />
             </button>
             {open && renderFolder(f, depth + 1)}
           </div>
@@ -420,6 +446,7 @@ function Tree({ roots, docs, selected, onOpen, onRemoveRoot, sort, actions, show
               >
                 <span className={`chevron ${open ? 'open' : ''}`}>▸</span>
                 <span className="row-title">{root.name}</span>
+                <ProgressBadge p={actions.progress(root.key)} />
                 {!root.available && <span className="root-missing">{t('không tìm thấy')}</span>}
               </button>
               <button
@@ -764,6 +791,15 @@ function NotesIcon() {
     <svg {...iconProps}>
       <path d="M6 3.5h9l3.5 3.5v13.5H6z" />
       <path d="M9 11h7M9 14.5h7M9 18h4" />
+    </svg>
+  )
+}
+
+function TodoIcon() {
+  return (
+    <svg {...iconProps}>
+      <rect x="3.5" y="4" width="6" height="6" rx="1.2" />
+      <path d="M5 7l1.2 1.2L8.5 5.8M13 7h7.5M3.5 15.5h6v6h-6zM13 18.5h7.5" />
     </svg>
   )
 }

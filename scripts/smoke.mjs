@@ -2698,6 +2698,40 @@ try {
   await docPathIs(REACT)
   await page.click(`.doc-controls .status-${reactStatus}`)
 
+  step('58. Wiki links [[...]] and backlinks; every task line on one page, ticked from there; progress of folders')
+  writeFileSync(file('Ôn tập tuần.md'), '# Ôn tập tuần\n\nXem [[React useEffect]] và [[Bài chưa viết]].\n\n- [ ] Đọc lại hooks\n- [x] Làm bài tập\n')
+  await page.waitForSelector('.doc-list .row.doc >> text=Ôn tập tuần')
+  await openDoc('Ôn tập tuần')
+  await page.waitForSelector('.markdown a.wikilink')
+  const wikis = await page.$$eval('.markdown a.wikilink', (els) => els.map((a) => ({ text: a.textContent, missing: a.classList.contains('missing') })))
+  check(wikis.length === 2 && !wikis[0].missing && wikis[1].missing, `[[...]] becomes a link; one to no document is marked (${JSON.stringify(wikis)})`)
+  await page.click('.markdown a.wikilink >> nth=0')
+  await docPathIs(REACT)
+  check(true, 'clicking a wiki link opens that document')
+  await page.click('.panel-tabs >> text=Liên kết')
+  await page.waitForSelector('.links-panel .row.doc >> text=Ôn tập tuần')
+  await page.screenshot({ path: shot('58-links') })
+  check(true, 'the document lists the notes that link to it')
+  await page.click('.panel-tabs >> text=Mục lục')
+
+  await page.click('.sidebar-head .icon-btn[title="Việc cần làm"]')
+  await page.waitForSelector('.todos .todo-item >> text=Đọc lại hooks')
+  await page.screenshot({ path: shot('58-todos') })
+  check((await page.locator('.todos .todo-item >> text=Làm bài tập').count()) === 0, 'tasks of every note on one page; finished ones hidden')
+  await page.click('.todos .todo-item:has-text("Đọc lại hooks") input')
+  const ticked = await (async () => {
+    for (let i = 0; i < 50; i++) {
+      if (read('Ôn tập tuần.md').includes('- [x] Đọc lại hooks')) return true
+      await page.waitForTimeout(100)
+    }
+    return false
+  })()
+  check(ticked && read('Ôn tập tuần.md').includes('- [x] Làm bài tập'), 'ticking a task here writes [x] into the note')
+  await page.click('.sidebar-head .icon-btn[title="Việc cần làm"]')
+  await page.waitForSelector('.todos', { state: 'detached' })
+  const badge = await page.$$eval('.row.folder .folder-progress', (els) => els.map((e) => e.getAttribute('title')))
+  check(badge.length > 0 && badge.every((b) => b.startsWith('Đã thuộc')), `folders show how far they are (${badge.length})`)
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {
   console.error(err)

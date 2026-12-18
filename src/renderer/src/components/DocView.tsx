@@ -17,6 +17,7 @@ import SheetView, { type SheetFind } from './SheetView'
 import FindBar from './FindBar'
 import VersionsDialog from './VersionsDialog'
 import ExportNotesButton from './ExportNotesButton'
+import LinksPanel from './LinksPanel'
 import { BookmarkList, HighlightToolbar, NotePopover, NotesPanel, PronouncePopover, TranslatePopover } from './Annotations'
 import { speakEnglish, stopSpeaking } from '../lib/speech'
 import { newAnnotationId, type OutlineItem, type ReaderHandle, type ScreenRect, type TextSelection } from './reader'
@@ -89,7 +90,7 @@ export default function DocView(props: Props) {
   const [selection, setSelection] = useState<TextSelection | null>(null)
   const [noteEditor, setNoteEditor] = useState<{ id: string; rect: ScreenRect } | null>(null)
   const [missing, setMissing] = useState<string[]>([])
-  const [panelTab, setPanelTab] = useState<'outline' | 'notes'>(() => loadLocal('panel-tab', 'outline'))
+  const [panelTab, setPanelTab] = useState<'outline' | 'notes' | 'links'>(() => loadLocal('panel-tab', 'outline'))
   // The outline/notes panel: drag its left edge to widen it (its first width is the narrowest).
   const [panelWidth, setPanelWidth] = useState(() => clampPanel(loadLocal('panel-width', PANEL_MIN)))
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -380,7 +381,7 @@ export default function DocView(props: Props) {
     }
   }
 
-  const showPanelTab = (tab: 'outline' | 'notes'): void => {
+  const showPanelTab = (tab: 'outline' | 'notes' | 'links'): void => {
     setPanelTab(tab)
     saveLocal('panel-tab', tab)
   }
@@ -636,7 +637,7 @@ export default function DocView(props: Props) {
       {mode === 'write' ? (
         <div className="doc-body">
           <div className="pane">
-            <MarkdownEditor doc={doc} onClose={() => setMode('view')} onDirty={updateDirty} onError={onError} />
+            <MarkdownEditor doc={doc} allDocs={allDocs} onClose={() => setMode('view')} onDirty={updateDirty} onError={onError} />
           </div>
         </div>
       ) : mode === 'raw' ? (
@@ -671,7 +672,9 @@ export default function DocView(props: Props) {
                 <button role="tab" aria-selected={panelTab === 'outline'} className={panelTab === 'outline' ? 'active' : ''} onClick={() => showPanelTab('outline')}>{t('Mục lục')}</button>
                 <button role="tab" aria-selected={panelTab === 'notes'} className={panelTab === 'notes' ? 'active' : ''} onClick={() => showPanelTab('notes')}>{t('Ghi chú')}{annotations.length > 0 && ` (${annotations.length})`}
                 </button>
+                <button role="tab" aria-selected={panelTab === 'links'} className={panelTab === 'links' ? 'active' : ''} onClick={() => showPanelTab('links')}>{t('Liên kết')}</button>
               </div>
+              {panelTab === 'links' && <LinksPanel doc={doc} allDocs={allDocs} onOpenDoc={(p) => onOpenDoc(p)} onError={onError} />}
               {panelTab === 'notes' && isBook && (
                 <BookmarkList bookmarks={bookmarks} onGoto={(b) => readerRef.current?.gotoPlace?.(b.cfi)} onRemove={(b) => void removeBookmark(b)} />
               )}

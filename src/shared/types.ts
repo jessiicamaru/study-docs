@@ -1,6 +1,7 @@
 // Types shared by the main process, the preload bridge and the React UI.
 
 import type { CalDocRef, CalEventData, CalEventDetail, CalOccurrence, CalSubscription, EditScope } from './calendar'
+import type { MdScan } from './md-scan'
 
 /**
  * md and html can be read, edited, annotated and exported; pdf is shown with the built-in
@@ -389,6 +390,10 @@ export interface DocsApi {
   exportData(): Promise<string | null>
   /** Asks where to save a text file the renderer made (exported notes). Null when cancelled. */
   saveTextFile(file: { title: string; name: string; ext: 'md' | 'csv'; content: string }): Promise<string | null>
+  /** Wiki links and task lines of every Markdown note, by document id (see shared/md-scan.ts). */
+  scanNotes(): Promise<Record<string, MdScan>>
+  /** Ticks or clears a task line; refused when the line changed. Resolves with the file's new mtime. */
+  setTodo(id: string, line: number, text: string, done: boolean): Promise<number>
   /** Merges a backup file into the current data. Resolves with how many documents it had, or null if cancelled. */
   importData(): Promise<number | null>
   /** Backing up by itself: its settings and how the last one went. */

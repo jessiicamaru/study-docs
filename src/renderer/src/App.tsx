@@ -17,6 +17,7 @@ import { requestWriting } from './lib/write-request'
 import CalendarView, { type CalendarFocus } from './components/CalendarView'
 import AllNotesView from './components/AllNotesView'
 import TodayView from './components/TodayView'
+import TodosView from './components/TodosView'
 import type { CalDocRef } from '../../shared/calendar'
 
 export type StatusFilter = StudyStatus | 'all'
@@ -25,7 +26,7 @@ export type StatusFilter = StudyStatus | 'all'
 const NO_NOTES: Annotation[] = []
 
 /** Where to scroll inside the open document. `n` changes on every jump so the same #hash can be reused. */
-type View = 'docs' | 'calendar' | 'notes' | 'today'
+type View = 'docs' | 'calendar' | 'notes' | 'today' | 'todos'
 
 /** A highlight to show in the document that has just been opened (n: asked again). */
 export interface AnnotationTarget {
@@ -693,7 +694,7 @@ export default function App() {
 
   /** Shows the calendar or "All notes"; a document with unsaved edits asks first (it is closed). */
   const showPage = useCallback(
-    async (page: 'calendar' | 'notes' | 'today', focus?: Omit<CalendarFocus, 'n'>) => {
+    async (page: 'calendar' | 'notes' | 'today' | 'todos', focus?: Omit<CalendarFocus, 'n'>) => {
       if (dirtyRef.current) {
         const yes = await confirmDialog({
           message:
@@ -701,7 +702,9 @@ export default function App() {
               ? t('Bài đang mở có thay đổi chưa lưu. Mở lịch và bỏ các thay đổi đó?')
               : page === 'notes'
                 ? t('Bài đang mở có thay đổi chưa lưu. Mở trang ghi chú và bỏ các thay đổi đó?')
-                : t('Bài đang mở có thay đổi chưa lưu. Mở trang Hôm nay và bỏ các thay đổi đó?'),
+                : page === 'todos'
+                  ? t('Bài đang mở có thay đổi chưa lưu. Mở trang việc cần làm và bỏ các thay đổi đó?')
+                  : t('Bài đang mở có thay đổi chưa lưu. Mở trang Hôm nay và bỏ các thay đổi đó?'),
           ok: t('Bỏ thay đổi'),
           cancel: t('Ở lại'),
           danger: true
@@ -766,6 +769,8 @@ export default function App() {
         onToggleCalendar={() => (view === 'calendar' ? changeView('docs') : void showCalendar())}
         notesOpen={view === 'notes'}
         onToggleNotes={() => (view === 'notes' ? changeView('docs') : void showPage('notes'))}
+        todosOpen={view === 'todos'}
+        onToggleTodos={() => (view === 'todos' ? changeView('docs') : void showPage('todos'))}
         todayOpen={view === 'today'}
         onToggleToday={() => (view === 'today' ? changeView('docs') : void showPage('today'))}
         onOpenFiles={openFiles}
@@ -816,6 +821,8 @@ export default function App() {
         )}
         {view === 'calendar' ? (
           <CalendarView docs={docs} roots={lib?.roots ?? []} focus={calendarFocus} onOpenDoc={(id) => void openDoc(id)} onError={notify} onInfo={inform} />
+        ) : view === 'todos' ? (
+          <TodosView docs={lib?.docs ?? []} onOpen={(id) => void openDoc(id)} onError={notify} />
         ) : view === 'today' || (!current && (lib?.roots.length ?? 0) > 0 && docs.length > 0) ? (
           <TodayView
             docs={lib?.docs ?? []}

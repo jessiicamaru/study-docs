@@ -24,6 +24,37 @@ export function matchesTags(tags: string[], picked: string[], mode: TagMode): bo
   return mode === 'all' ? picked.every((t) => tags.includes(t)) : picked.some((t) => tags.includes(t))
 }
 
+export interface FolderProgress {
+  total: number
+  /** "Đã thuộc". */
+  done: number
+  review: number
+  learning: number
+}
+
+/**
+ * How far each folder is (with everything below it), by folder id ("<root key>/<path>"; the
+ * workspace folder itself by its key). Only folders where something has been started are listed.
+ */
+export function folderProgress(docs: { path: string }[], meta: Record<string, DocMeta>): Map<string, FolderProgress> {
+  const all = new Map<string, FolderProgress>()
+  for (const d of docs) {
+    const status = metaOf(meta, d.path).status
+    const parts = d.path.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const id = parts.slice(0, i).join('/')
+      const p = all.get(id) ?? { total: 0, done: 0, review: 0, learning: 0 }
+      p.total++
+      if (status === 'done') p.done++
+      else if (status === 'review') p.review++
+      else if (status === 'learning') p.learning++
+      all.set(id, p)
+    }
+  }
+  for (const [id, p] of all) if (!p.done && !p.review && !p.learning) all.delete(id)
+  return all
+}
+
 /** The pinned documents among these, in the order they were pinned. */
 export function pinnedDocs<T extends { path: string }>(docs: T[], meta: Record<string, DocMeta>): T[] {
   return docs.filter((d) => (meta[d.path]?.pinned ?? 0) > 0).sort((a, b) => meta[a.path].pinned! - meta[b.path].pinned!)

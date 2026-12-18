@@ -12,6 +12,7 @@ import type { FindResult, ReaderCallbacks, ReaderHandle } from './reader'
 import type { Annotation } from '../../../shared/types'
 import { createAnchoring } from '../../../shared/anchor'
 import { t } from '../../../shared/i18n'
+import { parseWikiLink, resolveWiki } from '../../../shared/md-scan'
 
 const anchoring = createAnchoring()
 
@@ -42,25 +43,53 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   return defaultFence(tokens, idx, options, env, self)
 }
 
-// Give headings an id so links like [xem phần 2](#phan-2) work.
+/** The id a heading gets ("Phần 2" -> "phan-2"), so links like [xem phần 2](#phan-2) work. */
+export function headingSlug(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
 md.core.ruler.push('heading_ids', (state) => {
   const used = new Map<string, number>()
   state.tokens.forEach((token, i) => {
     if (token.type !== 'heading_open') return
-    const text = state.tokens[i + 1]?.content ?? ''
-    let slug = text
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/đ/gi, 'd')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
+    let slug = headingSlug(state.tokens[i + 1]?.content ?? '')
     const n = used.get(slug) ?? 0
     used.set(slug, n + 1)
     if (n) slug += `-${n}`
     token.attrSet('id', slug)
   })
 })
+
+// [[Tên bài]], [[Tên bài|chữ hiện ra]], [[Tên bài#mục]]: a link to another note by its name.
+// Which document it means is found when it is clicked (and checked after drawing, to mark the
+// ones that lead nowhere); see resolveWiki in shared/md-scan.ts.
+md.inline.ruler.before('link', 'wikilink', (state, silent) => {
+  const start = state.pos
+  if (state.src.charCodeAt(start) !== 0x5b || state.src.charCodeAt(start + 1) !== 0x5b) return false
+  const end = state.src.indexOf(']]', start + 2)
+  if (end < 0) return false
+  const inside = state.src.slice(start + 2, end)
+  if (!inside.trim() || /[\[\]\n]/.test(inside)) return false
+  if (!silent) {
+    const bar = inside.indexOf('|')
+    const link = parseWikiLink(bar < 0 ? inside : inside.slice(0, bar), bar < 0 ? undefined : inside.slice(bar + 1))
+    const token = state.push('wikilink', '', 0)
+    token.meta = { ...link }
+  }
+  state.pos = end + 2
+  return true
+})
+md.renderer.rules.wikilink = (tokens, idx) => {
+  const { target, hash, label } = tokens[idx].meta as unknown as ReturnType<typeof parseWikiLink>
+  const esc = md.utils.escapeHtml
+  return `<a class="wikilink" href="#" data-wiki="${esc(target)}" data-wiki-hash="${esc(hash)}">${esc(label)}</a>`
+}
 
 /**
  * Renders a whole .md file (front matter skipped) to safe HTML with source ranges.
@@ -126,6 +155,15 @@ const MarkdownView = forwardRef<ReaderHandle, Props>(function MarkdownView(props
 
   const shown = sourceOverride ?? source
   const html = useMemo(() => (shown === null ? '' : renderMarkdown(shown, docUrl(doc.path))), [shown, doc.path])
+
+  // Wiki links that lead to no document look different; the others say where they go.
+  useEffect(() => {
+    ref_.current?.querySelectorAll<HTMLAnchorElement>('a.wikilink').forEach((a) => {
+      const found = resolveWiki(a.dataset.wiki ?? '', allDocs, doc)
+      a.classList.toggle('missing', !found)
+      a.title = found ? found.rel : t('Chưa có bài nào tên "{0}".', { 0: a.dataset.wiki ?? '' })
+    })
+  }, [html, allDocs, doc])
 
   // After rendering: fix relative image paths and draw Mermaid diagrams.
   useEffect(() => {
@@ -297,6 +335,15 @@ const MarkdownView = forwardRef<ReaderHandle, Props>(function MarkdownView(props
     const a = (e.target as HTMLElement).closest('a')
     const href = a?.getAttribute('href')
     if (!a || !href) return
+    if (a.dataset.wiki !== undefined) {
+      e.preventDefault()
+      const found = resolveWiki(a.dataset.wiki, allDocs, doc)
+      const hash = headingSlug(a.dataset.wikiHash ?? '')
+      if (!found) onError(new Error(t('Chưa có bài nào tên "{0}".', { 0: a.dataset.wiki })))
+      else if (found.path === doc.path) scrollTo(hash, true)
+      else onOpenDoc(found.path, hash)
+      return
+    }
     if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return
     e.preventDefault()
     const target = parseDocUrl(new URL(href, docUrl(doc.path)).href)

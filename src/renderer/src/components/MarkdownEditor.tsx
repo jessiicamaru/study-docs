@@ -23,12 +23,16 @@ import { currentUi } from '../lib/settings'
 
 interface Props {
   doc: DocEntry
+  /** For [[ (wiki link) suggestions. */
+  allDocs: DocEntry[]
   onClose: () => void
   onDirty: (dirty: boolean) => void
   onError: (err: unknown) => void
 }
 
-export default function MarkdownEditor({ doc, onClose, onDirty, onError }: Props) {
+export default function MarkdownEditor({ doc, allDocs, onClose, onDirty, onError }: Props) {
+  const docsRef = useRef(allDocs)
+  docsRef.current = allDocs
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -115,7 +119,7 @@ export default function MarkdownEditor({ doc, onClose, onDirty, onError }: Props
           livePreview(() => doc.path),
           // Tables, formulas and Mermaid drawn in place; the / menu inserts blocks.
           richBlocks(() => doc.path),
-          slashMenu(() => fileRef.current?.click()),
+          slashMenu(() => fileRef.current?.click(), () => docsRef.current.filter((d) => d.path !== doc.path)),
           imageExtensions(() => doc.path, 'md', (err) => cb.current.onError(err)),
           // Pasted lists/tables/headings from web pages, Claude, Word, Excel become Markdown;
           // Tab / Shift+Tab move a list item in or out.
