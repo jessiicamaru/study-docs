@@ -2714,6 +2714,22 @@ try {
   check(true, 'the document lists the notes that link to it')
   await page.click('.panel-tabs >> text=Mục lục')
 
+  // Typing [[ in the editor suggests documents by name (accents optional).
+  const reactMdTitle = await page.evaluate(async (id) => (await window.api.getLibrary()).docs.find((d) => d.path === id).title, ids[REACT])
+  await openDoc('Ôn tập tuần')
+  await page.click('.doc-header .btn:has-text("Viết")')
+  await page.waitForSelector('.md-editor .cm-content')
+  await page.click('.md-editor .cm-content')
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('\nXem thêm [[khi nao chay')
+  await page.waitForSelector('.cm-tooltip-autocomplete li')
+  await page.click(`.cm-tooltip-autocomplete li:has-text("${reactMdTitle}")`)
+  await page.keyboard.press('Control+S')
+  await page.waitForFunction(() => !document.querySelector('.md-toolbar .dirty-dot'))
+  check(read('Ôn tập tuần.md').includes(`Xem thêm [[${reactMdTitle}]]`), `typing [[ suggests documents; picking one writes [[${reactMdTitle}]]`)
+  await page.click('.md-toolbar >> text=Xong')
+  await page.waitForSelector('.md-editor', { state: 'detached' })
+
   await page.click('.sidebar-head .icon-btn[title="Việc cần làm"]')
   await page.waitForSelector('.todos .todo-item >> text=Đọc lại hooks')
   await page.screenshot({ path: shot('58-todos') })
