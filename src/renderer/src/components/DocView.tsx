@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { placeElsewhere, rememberPlace, wideHere } from '../lib/places'
 import { isNarrowNow } from '../lib/web-api'
 import type { Annotation, Bookmark, DocEntry, DocMeta, HighlightColor, Pronunciation, TranslateResult } from '../../../shared/types'
 import { errorMessage, loadLocal, saveLocal, STATUSES } from '../lib/docs'
@@ -65,6 +66,8 @@ interface Props {
 }
 
 const positionKey = (path: string): string => `pos:${path}`
+/** E-books keep their place as a CFI (EpubView), not as a scroll position. */
+const keepsCfi = (kind: string): boolean => kind === 'epub' || kind === 'mobi'
 
 /** The outline/notes panel: its usual width is the narrowest it gets. */
 const PANEL_MIN = 240
@@ -82,6 +85,8 @@ export default function DocView(props: Props) {
   const savedMtime = useRef(0)
   const [rawDraft, setRawDraft] = useState<string | null>(null)
   const [outline, setOutline] = useState<OutlineItem[]>([])
+  const outlineRef = useRef(outline)
+  outlineRef.current = outline
   const [activeHeading, setActiveHeading] = useState(-1)
   // On a phone the panel covers the page, so it starts closed there.
   const [outlineOpen, setOutlineOpen] = useState(() => !isNarrowNow() && loadLocal('outline-open', true))
@@ -250,16 +255,25 @@ export default function DocView(props: Props) {
       return
     }
     if (scrollTarget.hash || mode !== 'view') return
+    // Read further on another device (the phone, or the PC) since: continue there. Its y only
+    // fits a page of the same width; otherwise go to the heading that was being read.
+    const there = keepsCfi(doc.kind) ? null : placeElsewhere(doc.path)
+    if (there && there.wide === wideHere() && (there.y ?? 0) > 0) return readerRef.current?.restoreScroll(there.y!)
+    if (there && (there.heading ?? -1) >= 0) return readerRef.current?.gotoHeading(there.heading!)
     const y = loadLocal<number>(positionKey(doc.path), 0)
     if (y > 0) readerRef.current?.restoreScroll(y)
-  }, [doc.path, scrollTarget.hash, mode])
+  }, [doc.path, doc.kind, scrollTarget.hash, mode])
 
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const onReading = useCallback(
     (y: number, active: number) => {
       setActiveHeading(active)
       clearTimeout(saveTimer.current)
-      saveTimer.current = setTimeout(() => saveLocal(positionKey(doc.path), y), 300)
+      saveTimer.current = setTimeout(() => {
+        saveLocal(positionKey(doc.path), y)
+        // Books send their own place (a CFI, see EpubView).
+        if (!keepsCfi(doc.kind)) rememberPlace(doc.path, { y, heading: active, wide: wideHere(), chapter: outlineRef.current[active]?.text })
+      }, 300)
     },
     [doc.path]
   )

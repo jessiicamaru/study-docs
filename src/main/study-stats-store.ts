@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { cleanStats, dayKey, emptyStats, type StudyStats } from '../shared/study-stats'
 import type { Grade } from '../shared/srs'
+import { replaceFile } from './json-store'
 
 /** At most this much time is added in one go (a stuck timer must not add a day). */
 const MAX_ADD = 4 * 3600
@@ -36,7 +37,7 @@ export class StudyStatsStore {
       const tmp = `${this.file}.tmp`
       await fs.mkdir(path.dirname(this.file), { recursive: true })
       await fs.writeFile(tmp, JSON.stringify(next), 'utf8')
-      await fs.rename(tmp, this.file)
+      await replaceFile(tmp, this.file)
       this.stats = next
       return next
     })

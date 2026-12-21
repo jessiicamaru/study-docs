@@ -6,7 +6,7 @@
 
 import type { DocEntry, RootInfo } from '../../../shared/types'
 
-const PREFIXES = ['pos:', 'epubpos:', 'epubloc:']
+const PREFIXES = ['pos:', 'epubpos:', 'epubloc:', 'placeat:']
 
 /**
  * Keys that can go: documents that no longer exist, and "% read" tables of an older version of

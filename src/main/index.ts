@@ -1,5 +1,8 @@
 // Electron main process: owns the window, the file system and the `doc://` protocol.
 
+import { JsonStore, replaceFile } from './json-store'
+import { cleanPlace, cleanPlaces, movePlaces, type Place } from '../shared/reading'
+import { cleanExam, cleanExams, type Exam } from '../shared/exam'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, net, Notification, protocol, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, promises as fs, readFileSync, watch, type FSWatcher } from 'node:fs'
@@ -114,6 +117,10 @@ let search: SearchService | undefined
 /** The calendar (data\calendar.ics). Set at startup. */
 let calendar: CalendarStore | undefined
 let studyStats: StudyStatsStore | undefined
+/** Where each document was last read, on any device (reading.json, see shared/reading.ts). */
+let reading: JsonStore<Record<string, Place>> | undefined
+/** Exams and their dates (exams.json, see shared/exam.ts). */
+let exams: JsonStore<Exam[]> | undefined
 
 // ---------- workspace ----------
 
@@ -964,6 +971,7 @@ async function renameItem(id: string, isFolder: boolean, name: string): Promise<
   const toRel = relOf(item.root, target)
   await followMove(item.root, item.rel, toRel, item.abs, target)
   await studyStats?.moveDocs(before.map((p) => [`${item.root.key}/${p}`, `${item.root.key}/${toRel}${p.slice(item.rel.length)}`])).catch(() => {})
+  await moveStudyData(item.root.key, item.rel, item.root.key, toRel, before)
   await refreshRoot(item.root)
   return `${item.root.key}/${toRel}`
 }
@@ -1001,6 +1009,7 @@ async function moveItem(id: string, isFolder: boolean, targetFolderId: string): 
     await refreshRoot(item.root)
   }
   await studyStats?.moveDocs(before.map((p) => [`${item.root.key}/${p}`, `${folder.root.key}/${toRel}${p.slice(item.rel.length)}`])).catch(() => {})
+  await moveStudyData(item.root.key, item.rel, folder.root.key, toRel, before)
   await refreshRoot(folder.root)
   return `${folder.root.key}/${toRel}`
 }
@@ -1468,6 +1477,24 @@ interface BackupFile {
   calendar?: CalendarBackup
   /** Time studied and review answers per day (since v0.31.1). */
   study?: StudyStats
+  /** Exams and their dates (since v0.33). */
+  exams?: Exam[]
+}
+
+/**
+ * A document or folder was renamed or moved: reading places follow, and so do exams about that
+ * folder. `before`: the documents under it (paths inside the root) before the move.
+ */
+async function moveStudyData(fromRoot: string, fromRel: string, toRoot: string, toRel: string, before: string[]): Promise<void> {
+  const moves = before.map((p): [string, string] => [`${fromRoot}/${p}`, `${toRoot}/${toRel}${p.slice(fromRel.length)}`])
+  if (reading && moves.some(([from]) => reading!.get()[from])) await reading.change((all) => movePlaces(all, moves)).catch(() => {})
+  const from = `${fromRoot}/${fromRel}`
+  const to = `${toRoot}/${toRel}`
+  const moved = (v: string): string | null => (v === from ? to : v.startsWith(`${from}/`) ? to + v.slice(from.length) : null)
+  if (exams?.get().some((e) => e.scope.kind === 'folder' && moved(e.scope.value)))
+    await exams
+      .change((list) => list.map((e) => (e.scope.kind === 'folder' && moved(e.scope.value) ? { ...e, scope: { kind: 'folder', value: moved(e.scope.value)! } } : e)))
+      .catch(() => {})
 }
 
 /** Everything in the data folder, also of folders that are not in the workspace right now. */
@@ -1502,7 +1529,8 @@ async function exportData(): Promise<BackupFile> {
     exported: new Date().toISOString(),
     folders,
     ...(calendar ? { calendar: calendar.backup() } : {}),
-    ...(studyStats ? { study: studyStats.get() } : {})
+    ...(studyStats ? { study: studyStats.get() } : {}),
+    ...(exams?.get().length ? { exams: exams.get() } : {})
   }
 }
 
@@ -1596,6 +1624,9 @@ async function importData(raw: string): Promise<number> {
   }
   if (backup.calendar && typeof backup.calendar === 'object' && calendar) n += await calendar.merge(backup.calendar)
   if (backup.study && studyStats) await studyStats.merge(cleanStats(backup.study))
+  // Exams: the ones already here stay as they are; the backup adds the others.
+  const backupExams = cleanExams(backup.exams)
+  if (backupExams.length && exams) await exams.change((list) => [...list, ...backupExams.filter((x) => !list.some((e) => e.id === x.id))].sort((a, b) => a.date.localeCompare(b.date)))
   return n
 }
 
@@ -1686,7 +1717,7 @@ async function writeDocChecked(rel: string, build: (current: string) => string, 
   const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.studydocs-tmp`)
   try {
     await fs.writeFile(tmp, content, 'utf8')
-    await fs.rename(tmp, abs)
+    await replaceFile(tmp, abs)
   } catch (err) {
     await fs.rm(tmp, { force: true })
     throw friendlyWriteError(err)
@@ -1777,7 +1808,7 @@ async function saveSheet(rel: string, payload: SheetSave, expectedMtime: number)
   const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.studydocs-tmp`)
   try {
     await fs.writeFile(tmp, content)
-    await fs.rename(tmp, abs)
+    await replaceFile(tmp, abs)
   } catch (err) {
     await fs.rm(tmp, { force: true })
     throw friendlyWriteError(err)
@@ -2205,6 +2236,20 @@ function registerIpc(): void {
     return webStatus()
   })
   ipcMain.handle('study:get', () => studyStats?.get() ?? emptyStats())
+  ipcMain.handle('reading:list', () => reading?.get() ?? {})
+  ipcMain.handle('reading:set', async (_e, id: unknown, place: unknown) => {
+    const p = cleanPlace(place)
+    if (!reading || !p || typeof id !== 'string' || !locate(id)) return false
+    await reading.change((all) => cleanPlaces({ ...all, [id]: p }))
+    return true
+  })
+  ipcMain.handle('exams:list', () => exams?.get() ?? [])
+  ipcMain.handle('exams:save', async (_e, exam: unknown) => {
+    const x = cleanExam(exam)
+    if (!x || !exams) throw new Error(t('Kỳ thi cần có ngày thi và phạm vi (thư mục hoặc tag).'))
+    return exams.change((list) => [...list.filter((e) => e.id !== x.id), x].sort((a, b) => a.date.localeCompare(b.date)))
+  })
+  ipcMain.handle('exams:delete', async (_e, id: unknown) => (exams ? exams.change((list) => list.filter((e) => e.id !== id)) : []))
   ipcMain.handle('study:addTime', async (_e, id: string, seconds: number) => {
     if (!locate(String(id))) return studyStats?.get() ?? emptyStats()
     return (await studyStats?.addTime(String(id), Number(seconds))) ?? emptyStats()
@@ -2866,6 +2911,8 @@ if (!app.requestSingleInstanceLock()) {
     await loadOcrIndex()
     calendar = await CalendarStore.open(path.join(app.getPath('userData'), 'data'))
     studyStats = await StudyStatsStore.open(path.join(app.getPath('userData'), 'data'))
+    reading = await JsonStore.open(path.join(app.getPath('userData'), 'data'), 'reading.json', cleanPlaces, () => ({}))
+    exams = await JsonStore.open(path.join(app.getPath('userData'), 'data'), 'exams.json', cleanExams, () => [])
     await calendar.loadSubscriptions()
     // Windows shows notifications and the taskbar button under this id (the installer uses the
     // same one). A dev or test run (node_modules\electron) gets its own, or Windows would give

@@ -6,6 +6,7 @@
 // mouse wheel turn the page; a wide window shows two pages side by side. The reading
 // position is remembered as an EPUB CFI (an exact position in the book), highlights too.
 
+import { placeElsewhere, rememberPlace } from '../lib/places'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import ePub, { EpubCFI } from 'epubjs'
 import type { Annotation, Bookmark, DocEntry } from '../../../shared/types'
@@ -510,6 +511,13 @@ const EpubView = forwardRef<ReaderHandle, Props>(function EpubView(props, ref) {
         exactAfterRestore = null
         const place = lastCfi
         saveLocal(positionKey(doc.path), place)
+        const placeActive = activeEntry(location)
+        const placeReady = (book?.locations as unknown as { length(): number } | undefined)?.length() ?? 0
+        rememberPlace(doc.path, {
+          cfi: place,
+          percent: placeReady ? Math.round((book!.locations.percentageFromCfi(place) ?? 0) * 100) : null,
+          chapter: placeActive >= 0 ? toc.current[placeActive].label : undefined
+        })
         placeRef.current = place
         setShown({ start: location.start.cfi, end: location.end.cfi })
         const active = activeEntry(location)
@@ -599,7 +607,8 @@ const EpubView = forwardRef<ReaderHandle, Props>(function EpubView(props, ref) {
       })
       r.on('rendered', () => draw())
 
-      const savedPlace = loadLocal<string | null>(positionKey(doc.path), null)
+      // Read further in this book on another device since: continue there.
+      const savedPlace = placeElsewhere(doc.path)?.cfi ?? loadLocal<string | null>(positionKey(doc.path), null)
       await r.display(savedPlace ?? undefined)
       if (cancelled) return
       if (savedPlace) {

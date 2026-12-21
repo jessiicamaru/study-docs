@@ -13,6 +13,7 @@
 //
 // No Electron imports here, so this file is unit tested directly.
 
+import { replaceFile } from './json-store'
 import ICAL from 'ical.js'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
@@ -324,7 +325,7 @@ export class CalendarStore {
         [this.linksFile, json]
       ]) {
         await fs.writeFile(`${file}.tmp`, content, 'utf8')
-        await fs.rename(`${file}.tmp`, file)
+        await replaceFile(`${file}.tmp`, file)
       }
     })
     this.queue = run.catch(() => undefined)

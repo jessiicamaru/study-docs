@@ -3,13 +3,17 @@
 // notes made since yesterday, and documents opened lately. Shown when no document is open.
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Annotation, DocEntry, DocMeta, ScannedNote, StudyStatus } from '../../../shared/types'
+import type { Annotation, DocEntry, DocMeta, RootInfo, ScannedNote, StudyStatus } from '../../../shared/types'
+import type { Exam } from '../../../shared/exam'
+import type { Place } from '../../../shared/reading'
+import ExamsSection from './ExamsSection'
+import { loadPlaces } from '../lib/places'
 import { colorHex, formatShortDate, formatTimeRange, ymd, ymdhm, type CalOccurrence } from '../../../shared/calendar'
 import { getLanguage, t } from '../../../shared/i18n'
 import { kindLabel } from '../lib/docs'
 import { timeAgo } from '../lib/ui'
 import { orderClasses, todayData, type DocWhen } from '../lib/today'
-import { dueCards } from '../lib/review'
+import { allCards, dueCards } from '../lib/review'
 import { dayKey, durationLabel, emptyStats, reviewStreak, secondsOn, type StudyStats } from '../../../shared/study-stats'
 import { NoteText, colorCss } from './Annotations'
 
@@ -18,11 +22,13 @@ interface Props {
   meta: Record<string, DocMeta>
   recent: Record<string, number>
   notes: Record<string, Annotation[]>
+  roots: RootInfo[]
   onOpen: (path: string) => void
   onOpenAnnotation: (path: string, id: string) => void
   onOpenCalendar: (focus: { date: string; uid?: string; rid?: string }) => void
   onSetStatus: (path: string, status: StudyStatus) => void
-  onStartReview: () => void
+  /** With an exam: only that exam's cards for today. */
+  onStartReview: (exam?: Exam) => void
   onError: (err: unknown) => void
 }
 
@@ -69,7 +75,7 @@ async function loadClasses(now: Date): Promise<DayClasses> {
   return { today, next }
 }
 
-export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnnotation, onOpenCalendar, onSetStatus, onStartReview, onError }: Props) {
+export default function TodayView({ docs, meta, recent, notes, roots, onOpen, onOpenAnnotation, onOpenCalendar, onSetStatus, onStartReview, onError }: Props) {
   const [classes, setClasses] = useState<DayClasses | null>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
@@ -110,6 +116,30 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
     }
   }, [])
   const cards = useMemo(() => dueCards(docs, notes, scans), [docs, notes, scans])
+  const everyCard = useMemo(() => allCards(docs, notes, scans), [docs, notes, scans])
+  const [exams, setExams] = useState<Exam[]>([])
+  const [places, setPlaces] = useState<Record<string, Place>>({})
+  useEffect(() => {
+    let alive = true
+    window.api
+      .exams()
+      .then((x) => alive && setExams(x))
+      .catch(() => {})
+    void loadPlaces().then((p) => alive && setPlaces(p))
+    return () => {
+      alive = false
+    }
+  }, [])
+  // "Đọc tiếp": documents read lately (on any device) and not learned yet, newest first.
+  const continueReading = useMemo(() => {
+    const byPath = new Map(docs.map((d) => [d.path, d]))
+    const since = Date.now() - 30 * 86_400_000
+    return Object.entries(places)
+      .filter(([path, p]) => p.at > since && byPath.has(path) && (meta[path]?.status ?? 'new') !== 'done')
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 4)
+      .map(([path, p]) => ({ doc: byPath.get(path)!, p }))
+  }, [places, docs, meta])
   const today = dayKey(Date.now())
   const studied = useMemo(() => {
     const byPath = new Map(docs.map((d) => [d.path, d]))
@@ -207,7 +237,7 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
                   {streak > 0 && <span className="today-streak" title={t('Số ngày ôn liên tục')}>🔥 {t('{0} ngày liên tục', { 0: streak })}</span>}
                 </span>
                 {cards.cards.length > 0 && (
-                  <button className="btn primary small" onClick={onStartReview}>
+                  <button className="btn primary small" onClick={() => onStartReview()}>
                     {t('Bắt đầu ôn')}
                   </button>
                 )}
@@ -233,6 +263,41 @@ export default function TodayView({ docs, meta, recent, notes, onOpen, onOpenAnn
           )}
         </div>
       )}
+
+      {continueReading.length > 0 && (
+        <section className="today-section today-continue">
+          <h3>{t('Đọc tiếp')}</h3>
+          {continueReading.map(({ doc, p }) => (
+            <button key={doc.path} className="continue-row" onClick={() => onOpen(doc.path)} title={doc.rel}>
+              <span className={`kind kind-${doc.kind}`}>{kindLabel(doc.kind, doc.path)}</span>
+              <span className="continue-main">
+                <span className="row-title">{doc.title}</span>
+                <span className="continue-where">
+                  {[p.chapter, typeof p.percent === 'number' ? `${p.percent}%` : ''].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+              <span className="continue-when">
+                {p.phone ? t('trên điện thoại') : t('trên máy tính')}
+                <br />
+                {timeAgo(p.at)}
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
+
+      <ExamsSection
+        exams={exams}
+        docs={docs}
+        meta={meta}
+        roots={roots}
+        cards={everyCard}
+        recent={recent}
+        onChange={setExams}
+        onOpen={onOpen}
+        onReview={(exam) => onStartReview(exam)}
+        onError={onError}
+      />
 
       <div className="today-grid">
         {data.learning.length > 0 && (

@@ -2,6 +2,7 @@
 // so reopening a big library only needs a quick look at file sizes and dates.
 // An entry is used only while the file's size and modified time are unchanged.
 
+import { replaceFile } from './json-store'
 import { promises as fs, renameSync, writeFileSync } from 'node:fs'
 import type { CachedInfo, InfoCache } from './library'
 import { pathKey } from './workspace'
@@ -58,7 +59,7 @@ export class ScanCache implements InfoCache {
     const tmp = `${this.file}.tmp`
     try {
       await fs.writeFile(tmp, JSON.stringify({ version: 1, entries: this.entries }), 'utf8')
-      await fs.rename(tmp, this.file)
+      await replaceFile(tmp, this.file)
     } catch (err) {
       console.error('Could not save scan cache', err)
     }

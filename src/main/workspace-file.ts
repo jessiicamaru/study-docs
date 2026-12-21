@@ -8,6 +8,7 @@
 // Paths are kept relative to the workspace file when they are on the same drive, so a folder
 // copied to another PC along with its workspace file still opens.
 
+import { replaceFile } from './json-store'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
@@ -101,5 +102,5 @@ export async function readWorkspaceFile(file: string): Promise<WorkspaceData> {
 export async function writeWorkspaceFile(file: string, data: WorkspaceData): Promise<void> {
   const tmp = `${file}.tmp`
   await fs.writeFile(tmp, serializeWorkspace(data, file), 'utf8')
-  await fs.rename(tmp, file)
+  await replaceFile(tmp, file)
 }

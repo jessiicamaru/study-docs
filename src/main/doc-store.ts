@@ -12,6 +12,7 @@
 //
 // No Electron imports here, so this file is unit tested directly.
 
+import { replaceFile } from './json-store'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { DocEntry } from '../shared/types'
@@ -283,7 +284,7 @@ export abstract class DocStore<V extends DocKeyed> {
     await fs.writeFile(tmp, json, 'utf8')
     for (let attempt = 0; ; attempt++) {
       try {
-        await fs.rename(tmp, this.file)
+        await replaceFile(tmp, this.file)
         break
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code

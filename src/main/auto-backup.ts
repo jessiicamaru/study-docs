@@ -3,6 +3,7 @@
 // what lives only in %APPDATA% survives a broken disk or a new Windows. The newest 10 of these
 // files are kept in that folder; files you saved there by hand are never touched.
 
+import { replaceFile } from './json-store'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
@@ -60,7 +61,7 @@ export async function writeBackup(folder: string, data: unknown, now = new Date(
   const file = path.join(folder, backupFileName(now))
   const tmp = `${file}.tmp`
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await fs.rename(tmp, file)
+  await replaceFile(tmp, file)
   for (const old of backupsToRemove(await fs.readdir(folder))) await fs.rm(path.join(folder, old), { force: true })
   return file
 }

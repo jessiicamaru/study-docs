@@ -2880,7 +2880,10 @@ try {
   })()
   check(clozeReviewed, 'its review is kept with the note')
   // Finish the round to see the stats.
-  for (let i = 0; i < 40 && !(await page.locator('.review-end').count()); i++) {
+  for (let i = 0; i < 40; i++) {
+    // The next card, or the end of the round (after the last answer is saved).
+    await page.waitForSelector('.review-show, .review-end')
+    if (await page.locator('.review-end').count()) break
     await page.keyboard.press('Space')
     await page.waitForSelector('.review-grades')
     await page.keyboard.press('3')
@@ -2949,6 +2952,61 @@ try {
   await phone.close()
   const webOff = await page.evaluate(() => window.api.setWebAccess(false))
   check(!webOff.running && (await fetch(phoneUrl).then(() => 'answered', () => 'closed')) === 'closed', 'turning it off stops the server')
+
+  // 62. Continue reading (places kept on the PC), exams on Today, review by exam.
+  console.log('62. continue reading, exams')
+  const noteId = await page.evaluate(async () => (await window.api.getLibrary()).docs.find((d) => d.title.startsWith('React useEffect') && d.kind === 'md').path)
+  await openDoc('React useEffect — khi nào chạy?')
+  await page.waitForSelector('.markdown h1')
+  await page.hover('.markdown p')
+  await page.mouse.wheel(0, 300)
+  let pcPlace = null
+  for (let i = 0; i < 40 && !pcPlace; i++) {
+    await page.waitForTimeout(250)
+    pcPlace = (await page.evaluate(() => window.api.readingPlaces()))[noteId] ?? null
+  }
+  check(!!pcPlace && pcPlace.phone === false && pcPlace.wide === true, `the place read on the PC is kept for other devices (${JSON.stringify(pcPlace)})`)
+  // Leave the note and let its last place reach the PC; then, as if read further on the phone.
+  await page.click('.sidebar-head .icon-btn[title="Hôm nay"]')
+  await page.waitForTimeout(4500)
+  await page.evaluate((id) => window.api.setReadingPlace(id, { at: Date.now() + 1000, device: 'phone-test', phone: true, y: 0, heading: 1, wide: false, chapter: 'Vòng đời' }), noteId)
+  const folder = noteId.slice(0, noteId.lastIndexOf('/'))
+  const inThree = new Date(Date.now() + 3 * 86_400_000)
+  const examDate = `${inThree.getFullYear()}-${String(inThree.getMonth() + 1).padStart(2, '0')}-${String(inThree.getDate()).padStart(2, '0')}`
+  const examList = await page.evaluate((x) => window.api.saveExam(x), { id: 'exam-test', name: 'Cuối kỳ Frontend', date: examDate, scope: { kind: 'folder', value: folder }, created: Date.now() })
+  check(examList.length === 1 && examList[0].scope.value === folder, 'an exam is saved')
+  // Today again, so it reads the places and exams afresh.
+  await openDoc('Hộp thư')
+  await page.waitForSelector('.markdown h1')
+  await page.click('.sidebar-head .icon-btn[title="Hôm nay"]')
+  await page.waitForSelector('.today-continue .continue-row')
+  const cont = await page.textContent('.today-continue .continue-row')
+  check(cont.includes('React useEffect') && cont.includes('Vòng đời') && cont.includes('trên điện thoại'), `"Đọc tiếp" shows where you were, and on which device (${cont.replace(/\s+/g, ' ')})`)
+  await page.waitForSelector('.exam-card')
+  const examText = await page.textContent('.exam-card')
+  check(examText.includes('Cuối kỳ Frontend') && examText.includes('Còn 3 ngày') && /Đã thuộc \d+\/\d+ bài/.test(examText), `the exam shows on Today with days left and progress (${examText.replace(/\s+/g, ' ').slice(0, 160)})`)
+  check((await page.locator('.exam-card .exam-docs .today-chip').count()) > 0, "the exam lists today's documents to read")
+  const examReview = page.locator('.exam-card .btn.primary')
+  if (await examReview.count()) {
+    await examReview.click()
+    await page.waitForSelector('.review h2')
+    check((await page.textContent('.review h2')).includes('Ôn thi: Cuối kỳ Frontend'), 'review by exam shows only that exam')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.today')
+  }
+  // Opening the note continues at the heading reached on the phone (a narrower page).
+  await page.click('.today-continue .continue-row')
+  await page.waitForSelector('.markdown h1')
+  await page.waitForTimeout(800)
+  const headingSeen = await page.evaluate(() => {
+    const h = [...document.querySelectorAll('.markdown h2')].find((x) => x.textContent.includes('Vòng đời'))
+    if (!h) return null
+    const r = h.getBoundingClientRect()
+    return r.top > -40 && r.top < 300
+  })
+  check(headingSeen === true, 'the PC continues at the heading read on the phone')
+  await page.screenshot({ path: shot('62-continue') })
+  await page.evaluate(() => window.api.deleteExam('exam-test'))
 
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } catch (err) {

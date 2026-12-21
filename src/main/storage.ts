@@ -4,6 +4,7 @@
 // "Recently opened" changes on every click, so it is kept here instead of in the
 // per-folder data (tags, notes) in data<folder key>.
 
+import { replaceFile } from './json-store'
 import type { AutoBackupSettings, AutoBackupState } from './auto-backup'
 import { app } from 'electron'
 import { promises as fs } from 'node:fs'
@@ -56,7 +57,7 @@ async function writeJson(name: string, data: unknown): Promise<void> {
   const target = file(name)
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(`${target}.tmp`, JSON.stringify(data, null, 2), 'utf8')
-  await fs.rename(`${target}.tmp`, target)
+  await replaceFile(`${target}.tmp`, target)
 }
 
 export const loadSettings = (): Promise<Settings> => readJson<Settings>('settings.json', {})

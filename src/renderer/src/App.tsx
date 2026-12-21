@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Exam } from '../../shared/exam'
+import { loadPlaces } from './lib/places'
 import { useNarrow } from './lib/web-api'
 import { DEFAULT_UI, type Annotation, type AppInfo, type DocEntry, type DocMeta, type LibrarySnapshot, type SearchStatus, type StudyStatus, type UiSettings } from '../../shared/types'
 import { errorMessage, kindLabel, loadLocal, matchesTags, metaOf, normalize, saveLocal, type TagMode } from './lib/docs'
@@ -148,6 +150,8 @@ export default function App() {
   const annotationAsks = useRef(0)
   const [calendarFocus, setCalendarFocus] = useState<CalendarFocus | null>(null)
   const [nameDialog, setNameDialog] = useState<NameDialogOptions | null>(null)
+  // Review opened from an exam on Today: only that exam's cards.
+  const [reviewExam, setReviewExam] = useState<Exam | null>(null)
   const changeView = (next: View): void => {
     setView(next)
     // A class shown from a document is not shown again the next time the calendar opens.
@@ -191,6 +195,9 @@ export default function App() {
       document.title = `${snap.workspace.name || (snap.roots.filter((r) => !r.loose).length === 1 ? snap.roots.find((r) => !r.loose)!.name : 'Workspace')} — Study Docs`
     })
   }, [notify, enterWorkspace])
+
+  // Where documents were last read on other devices ("Đọc tiếp", see lib/places.ts).
+  useEffect(() => void loadPlaces(), [])
 
   // Clean up reading positions of documents that are gone, once a scan has finished (issue #8).
   // Only after seeing "scanning" turn off: before the first scan the list is still empty.
@@ -942,6 +949,9 @@ export default function App() {
           <CalendarView docs={docs} roots={lib?.roots ?? []} focus={calendarFocus} onOpenDoc={(id) => void openDoc(id)} onError={notify} onInfo={inform} />
         ) : view === 'review' ? (
           <ReviewView
+            key={reviewExam?.id ?? 'all'}
+            exam={reviewExam}
+            meta={meta}
             docs={lib?.docs ?? []}
             notes={lib?.notes ?? {}}
             onReviewed={(path, items) => setLib((l) => l && { ...l, notes: { ...l.notes, [path]: items } })}
@@ -958,15 +968,22 @@ export default function App() {
             meta={meta}
             recent={lib?.recent ?? {}}
             notes={lib?.notes ?? {}}
+            roots={lib?.roots ?? []}
             onOpen={(id) => void openDoc(id)}
             onOpenAnnotation={(path, id) => void openAnnotation(path, id)}
             onOpenCalendar={(focus) => void showCalendar(focus)}
             onSetStatus={(path, status) => updateMeta(path, { status })}
-            onStartReview={() => void showPage('review')}
+            onStartReview={(exam) => {
+              setReviewExam(exam ?? null)
+              void showPage('review')
+            }}
             onError={notify}
           />
         ) : view === 'notes' ? (
-          <AllNotesView docs={docs} notes={lib?.notes ?? {}} meta={meta} onOpen={(path, id) => void openAnnotation(path, id)} onStartReview={() => void showPage('review')} onError={notify} onInfo={inform} />
+          <AllNotesView docs={docs} notes={lib?.notes ?? {}} meta={meta} onOpen={(path, id) => void openAnnotation(path, id)} onStartReview={() => {
+            setReviewExam(null)
+            void showPage('review')
+          }} onError={notify} onInfo={inform} />
         ) : current ? (
           <div className={`split ${sideDoc ? 'two' : ''}`} ref={splitRef} style={sideDoc ? ({ '--split': splitRatio } as React.CSSProperties) : undefined}>
           <div

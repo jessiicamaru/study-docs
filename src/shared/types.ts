@@ -1,5 +1,7 @@
 // Types shared by the main process, the preload bridge and the React UI.
 
+import type { Place } from './reading'
+import type { Exam } from './exam'
 import type { CalDocRef, CalEventData, CalEventDetail, CalOccurrence, CalSubscription, EditScope } from './calendar'
 import type { MdScan } from './md-scan'
 import type { Grade, ReviewState } from './srs'
@@ -371,6 +373,12 @@ export interface DocsApi {
   captureHide(): void
   /** Whether quick capture is on, and whether its shortcut could be had (another app may hold it). */
   quickCaptureStatus(): Promise<{ on: boolean; registered: boolean }>
+  /** Where each document was last read, on any device ("Đọc tiếp"). */
+  readingPlaces(): Promise<Record<string, Place>>
+  setReadingPlace(path: string, place: Place): Promise<boolean>
+  exams(): Promise<Exam[]>
+  saveExam(exam: Exam): Promise<Exam[]>
+  deleteExam(id: string): Promise<Exam[]>
   /** "Open on a phone": whether it is on and running, and the links (with the secret) to open. */
   webStatus(): Promise<WebStatus>
   setWebAccess(on: boolean): Promise<WebStatus>

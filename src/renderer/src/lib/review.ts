@@ -3,7 +3,9 @@
 // - a {{c1::…}} blank written in a Markdown note (the line with the blank, then the word).
 // Due today or earlier, or never reviewed. Kept apart from the page so it can be tested.
 
-import type { Annotation, DocEntry, ScannedNote } from '../../../shared/types'
+import { examPlan, type Exam, type ExamPlan } from '../../../shared/exam'
+import { metaOf } from './docs'
+import type { Annotation, DocEntry, DocMeta, ScannedNote } from '../../../shared/types'
 import type { MdCloze } from '../../../shared/md-scan'
 import { dayStart, isDue, type ReviewState } from '../../../shared/srs'
 import { collectNotes } from './all-notes'
@@ -64,4 +66,17 @@ export function gapLabel(days: number, t: (s: string, v?: Record<string, string 
   if (days < 30) return t('{0} ngày', { 0: days })
   if (days < 365) return t('{0} tháng', { 0: Math.round(days / 30) })
   return t('{0} năm', { 0: Math.round((days / 365) * 10) / 10 })
+}
+
+/** What is left before an exam, and today's share (see shared/exam.ts). */
+export function planFor(exam: Exam, docs: DocEntry[], meta: Record<string, DocMeta>, cards: Card[], now = Date.now()): ExamPlan {
+  return examPlan(
+    exam,
+    docs.map((d) => {
+      const m = metaOf(meta, d.path)
+      return { path: d.path, kind: d.kind, status: m.status, tags: m.tags }
+    }),
+    cards.map((c) => ({ key: c.key, doc: c.doc.path, review: c.review })),
+    now
+  )
 }
