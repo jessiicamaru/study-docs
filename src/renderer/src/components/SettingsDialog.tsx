@@ -703,6 +703,9 @@ function PhoneSection() {
       <p className="hint">
         {t('Đọc tài liệu, highlight, ôn thẻ và ghi nhanh từ trình duyệt trên điện thoại (Safari, Chrome), ngay trên dữ liệu của máy này: không cần đồng bộ, không gửi lên mạng. Máy tính phải đang bật và mở Study Docs; điện thoại dùng chung Wi-Fi (hoặc cài Tailscale trên cả hai máy để dùng ở ngoài). Lần đầu bật, Windows có thể hỏi có cho Study Docs dùng mạng không: chọn Cho phép.')}
       </p>
+      <p className="hint phone-warn" role="note">
+        {t('⚠ Kết nối không được mã hoá: người dùng chung mạng có thể đọc được liên kết bí mật và nội dung tài liệu. Chỉ bật trên mạng tin cậy (Wi-Fi nhà), không bật ở Wi-Fi ký túc xá hay quán cà phê. Ở ngoài, hãy dùng Tailscale (kết nối được mã hoá). Nếu nghi liên kết bị lộ, bấm "Đổi mã".')}
+      </p>
       <Row label={t('Cho điện thoại mở app này')}>
         <Segmented
           value={status?.on ? 'on' : 'off'}

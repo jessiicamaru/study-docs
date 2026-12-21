@@ -7,6 +7,8 @@ import { foldAccents } from '../../../shared/text'
 
 export type DateRange = 'all' | 'today' | 'week' | 'month'
 export type NotesOrder = 'doc' | 'newest'
+/** By time: newest first (desc) or oldest first (asc). */
+export type SortDir = 'asc' | 'desc'
 
 export interface NotesFilter {
   query: string
@@ -83,12 +85,14 @@ export interface NoteGroup {
 
 /**
  * Grouped by document (the document with the latest change first; inside it, in the order
- * they were made), or one list with the newest first.
+ * they were made), or one list with the newest first. With `dir`, both the documents and the
+ * notes in them go by the time of the last change: newest first (desc) or oldest first (asc).
  */
-export function orderNotes(items: NoteItem[], order: NotesOrder): NoteGroup[] {
+export function orderNotes(items: NoteItem[], order: NotesOrder, dir?: SortDir): NoteGroup[] {
   const latest = (i: NoteItem): number => i.a.updated || i.a.created
+  const sign = dir === 'asc' ? 1 : -1
   if (order === 'newest') {
-    return [{ doc: null, items: items.slice().sort((x, y) => latest(y) - latest(x)) }]
+    return [{ doc: null, items: items.slice().sort((x, y) => sign * (latest(x) - latest(y))) }]
   }
   const groups = new Map<string, NoteGroup>()
   for (const item of items) {
@@ -97,6 +101,11 @@ export function orderNotes(items: NoteItem[], order: NotesOrder): NoteGroup[] {
     groups.set(item.doc.path, g)
   }
   const top = (g: NoteGroup): number => Math.max(...g.items.map(latest))
+  if (dir) {
+    return [...groups.values()]
+      .map((g) => ({ ...g, items: g.items.slice().sort((x, y) => sign * (latest(x) - latest(y))) }))
+      .sort((x, y) => sign * (top(x) - top(y)))
+  }
   return [...groups.values()]
     .map((g) => ({ ...g, items: g.items.slice().sort((x, y) => x.a.created - y.a.created) }))
     .sort((x, y) => top(y) - top(x))

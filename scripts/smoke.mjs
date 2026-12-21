@@ -2545,6 +2545,17 @@ try {
   await page.waitForSelector('.all-notes .all-note')
   check((await page.inputValue('.all-notes-search input')) === 'don dep', 'the filters are kept when coming back')
   await page.click('.all-notes .btn:has-text("Bỏ lọc")')
+  // Newest first (DESC) or oldest first (ASC), kept for next time.
+  await page.click('.all-notes .segmented button:has-text("Theo thời gian")')
+  const quotes = () => page.evaluate(() => [...document.querySelectorAll('.all-notes .all-note .note-card-quote')].map((q) => q.textContent))
+  const descOrder = await quotes()
+  check((await page.textContent('.all-notes .sort-dir')).includes('Mới → cũ'), 'notes are listed newest first at first')
+  await page.click('.all-notes .sort-dir')
+  await page.waitForFunction(() => document.querySelector('.all-notes .sort-dir')?.textContent.includes('Cũ → mới'))
+  const ascOrder = await quotes()
+  check(descOrder.length > 1 && JSON.stringify(ascOrder) === JSON.stringify(descOrder.slice().reverse()), `ASC lists the notes oldest first (${ascOrder.length})`)
+  await page.click('.all-notes .sort-dir')
+  await page.click('.all-notes .segmented button:has-text("Theo tài liệu")')
   await page.click('.sidebar-head .icon-btn[title="Tất cả ghi chú"]')
   await page.waitForSelector('.all-notes', { state: 'detached' })
 
@@ -2949,6 +2960,13 @@ try {
   await phone.evaluate(() => window.api.captureSave('Ghi từ điện thoại'))
   check(read('Hộp thư.md').includes('— Ghi từ điện thoại'), 'a quick note from the phone lands in the inbox on the PC')
   check(phoneErrors.length === 0, `no errors on the phone page${phoneErrors.length ? ': ' + phoneErrors.join(' | ') : ''}`)
+  // A document page (or anything that is not the app) cannot call the PC: a plain-text POST, as an
+  // .html document could send to ../../api/invoke, is refused before anything runs.
+  const sneaky = await phone.evaluate(async () => {
+    const r = await fetch('api/invoke', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ channel: 'library:get', args: [] }) })
+    return r.status
+  })
+  check(sneaky === 403, `a call that is not JSON from the app is refused (${sneaky})`)
   await phone.close()
   const webOff = await page.evaluate(() => window.api.setWebAccess(false))
   check(!webOff.running && (await fetch(phoneUrl).then(() => 'answered', () => 'closed')) === 'closed', 'turning it off stops the server')

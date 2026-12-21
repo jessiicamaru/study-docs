@@ -403,6 +403,7 @@ dialog.settings section.recovery { background: color-mix(in srgb, var(--accent) 
 .setting-label .path { font-family: var(--mono); font-size: 12px; word-break: break-all; }
 .setting-row input[type='range'] { width: 200px; accent-color: var(--accent); }
 .hint { font-size: 12.5px; color: var(--ink-faint); margin: 4px 0 8px; line-height: 1.5; }
+.hint.phone-warn { color: var(--ink-soft, var(--ink)); background: color-mix(in srgb, #f59e0b 12%, transparent); border-left: 3px solid #f59e0b; padding: 6px 10px; border-radius: 6px; }
 .segmented.plain button.active { background: var(--accent); color: #fff; }
 .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
 .swatch {
@@ -1354,6 +1355,7 @@ input.sheet-goto { width: 80px; border: 1px solid var(--accent); outline: none; 
 
 /* ---------- searching the notes ---------- */
 .note-search { position: relative; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.sort-dir { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .note-search > input { flex: 1; min-width: 0; }
 .note-search-box { position: relative; flex: 1; min-width: 0; }
 .export-notes { flex: none; }

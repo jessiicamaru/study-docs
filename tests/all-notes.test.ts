@@ -55,4 +55,16 @@ describe('all notes', () => {
     expect(flat[0].doc).toBeNull()
     expect(flat[0].items.map((i) => i.a.quote)).toEqual(['Mảng phụ thuộc', 'cleanup function', 'Tầng liên kết', 'Định tuyến'])
   })
+
+  it('sorts newest first (DESC) or oldest first (ASC), by document or across them', () => {
+    const asc = orderNotes(all, 'newest', 'asc')[0].items.map((i) => i.a.quote)
+    expect(asc).toEqual(['Định tuyến', 'Tầng liên kết', 'cleanup function', 'Mảng phụ thuộc'])
+    expect(orderNotes(all, 'newest', 'desc')[0].items.map((i) => i.a.quote)).toEqual(asc.slice().reverse())
+    const byDocAsc = orderNotes(all, 'doc', 'asc')
+    expect(byDocAsc.map((g) => g.doc?.name)).toEqual(['Mạng máy tính', 'React useEffect'])
+    expect(byDocAsc[0].items.map((i) => i.a.quote)).toEqual(['Định tuyến', 'Tầng liên kết'])
+    const byDocDesc = orderNotes(all, 'doc', 'desc')
+    expect(byDocDesc.map((g) => g.doc?.name)).toEqual(['React useEffect', 'Mạng máy tính'])
+    expect(byDocDesc[1].items.map((i) => i.a.quote)).toEqual(['Tầng liên kết', 'Định tuyến'])
+  })
 })

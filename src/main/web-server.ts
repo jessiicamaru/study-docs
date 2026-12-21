@@ -28,8 +28,76 @@ export interface WebServerOptions {
   rendererDir: string
 }
 
-/** Calls the phone may not make: they open dialogs or windows on the PC, or change the PC. */
-export const BLOCKED = new Set([
+/**
+ * The calls the phone may make. Anything not listed (a call added later included) is refused,
+ * so a new call reaches the phone only once it is added here on purpose.
+ */
+export const ALLOWED = new Set([
+  'app:info',
+  'bookmarks:add',
+  'bookmarks:list',
+  'bookmarks:remove',
+  'calendar:create',
+  'calendar:delete',
+  'calendar:detail',
+  'calendar:forDoc',
+  'calendar:link',
+  'calendar:linkFolder',
+  'calendar:preview',
+  'calendar:range',
+  'calendar:refreshSubscriptions',
+  'calendar:subscriptions',
+  'calendar:unlink',
+  'calendar:update',
+  'capture:save',
+  'cloze:review',
+  'doc:opened',
+  'doc:read',
+  'doc:readBinary',
+  'doc:saveAsset',
+  'doc:saveHtmlEdits',
+  'doc:write',
+  'exams:delete',
+  'exams:list',
+  'exams:save',
+  'fs:move',
+  'fs:newFolder',
+  'fs:newNote',
+  'fs:rename',
+  'fs:trash',
+  'history:list',
+  'history:read',
+  'history:restore',
+  'library:get',
+  'meta:update',
+  'notes:delete',
+  'notes:docNote',
+  'notes:review',
+  'notes:save',
+  'notes:scan',
+  'ocr:load',
+  'ocr:save',
+  'pronounce',
+  'reading:list',
+  'reading:set',
+  'search',
+  'settings:get',
+  'sheet:load',
+  'sheet:save',
+  'study:addTime',
+  'study:get',
+  'tags:delete',
+  'tags:rename',
+  'templates:list',
+  'todos:set',
+  'translate'
+])
+
+/**
+ * Calls kept to the PC: they open dialogs or windows there, or change the PC itself. Not used by
+ * the server (ALLOWED decides); a test checks every call is in one list or the other.
+ */
+export const PC_ONLY = new Set([
   'workspace:add',
   'workspace:remove',
   'workspace:open',
@@ -124,6 +192,19 @@ export function underSecret(urlPath: string, secret: string): string | null {
   return a.length === b.length && timingSafeEqual(a, b) ? m[2] : null
 }
 
+/**
+ * Whether a call comes from the app's own page. `json`: the body must be sent as JSON (a page on
+ * another address, or a sandboxed document page, cannot do that without a preflight).
+ */
+export function sameOrigin(req: IncomingMessage, json = true): boolean {
+  if (json && !/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return false
+  const site = req.headers['sec-fetch-site']
+  if (site !== undefined && site !== 'same-origin') return false
+  const origin = req.headers.origin
+  if (origin !== undefined && origin !== `http://${req.headers.host}`) return false
+  return true
+}
+
 export class WebServer {
   private server: Server | null = null
   private events = new Set<ServerResponse>()
@@ -146,7 +227,9 @@ export class WebServer {
       server.listen(port, host, () => resolve())
     })
     this.server = server
-    this.port = port
+    // With port 0 the system picks a free one.
+    const at = server.address()
+    this.port = typeof at === 'object' && at ? at.port : port
   }
 
   async stop(): Promise<void> {
@@ -188,6 +271,11 @@ export class WebServer {
   }
 
   private async invoke(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // Only the app's own page may call. A document page served under doc/ (an .html from the web)
+    // is on the same address and could POST to ../../api/invoke without knowing the secret:
+    // - JSON only: a page elsewhere must ask first (a preflight), which this server never allows;
+    // - a browser that says where the call comes from must say it is this page's own address.
+    if (!sameOrigin(req)) return this.plain(res, 403, 'Forbidden')
     const chunks: Buffer[] = []
     let size = 0
     for await (const chunk of req) {
@@ -200,7 +288,7 @@ export class WebServer {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
       res.end(encodeJson(body))
     }
-    const handler = typeof channel === 'string' && !BLOCKED.has(channel) ? this.opts.handlers.get(channel) : undefined
+    const handler = typeof channel === 'string' && ALLOWED.has(channel) ? this.opts.handlers.get(channel) : undefined
     // A normal answer with an error (not 403), so the browser does not log it as a failed load.
     if (!handler) return reply(200, { error: t('Chỉ làm được trên máy tính.') })
     try {
@@ -218,6 +306,7 @@ export class WebServer {
   }
 
   private subscribe(req: IncomingMessage, res: ServerResponse): void {
+    if (!sameOrigin(req, false)) return this.plain(res, 403, 'Forbidden')
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
     res.write(': hi\n\n')
     this.events.add(res)

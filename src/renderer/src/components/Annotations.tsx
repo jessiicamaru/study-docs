@@ -11,6 +11,7 @@ import { renderNote } from '../lib/note-md'
 import { t } from '../../../shared/i18n'
 import { confirmDialog } from '../lib/ask'
 import { foldAccents } from '../../../shared/text'
+import { loadLocal, saveLocal } from '../lib/docs'
 
 /** A note shown as Markdown. */
 export function NoteText({ text, className }: { text: string; className: string }) {
@@ -414,6 +415,20 @@ function DocNoteCard({ text, onSave }: { text: string; onSave: (text: string) =>
   )
 }
 
+/** Flips the order between newest first (DESC) and oldest first (ASC). */
+export function SortDirButton({ dir, onFlip }: { dir: 'asc' | 'desc'; onFlip: () => void }) {
+  return (
+    <button
+      className="btn small sort-dir"
+      onClick={onFlip}
+      title={dir === 'desc' ? t('Đang xếp mới nhất trước (DESC). Bấm để xếp cũ nhất trước.') : t('Đang xếp cũ nhất trước (ASC). Bấm để xếp mới nhất trước.')}
+      aria-label={t('Đổi chiều sắp xếp')}
+    >
+      {dir === 'desc' ? t('↓ Mới → cũ') : t('↑ Cũ → mới')}
+    </button>
+  )
+}
+
 export function NotesPanel({
   annotations,
   missing,
@@ -447,6 +462,15 @@ export function NotesPanel({
     return words.every((w) => hay.includes(w))
   })
   const toggle = (c: HighlightColor): void => setColors((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]))
+  // Oldest first (ASC, the order they were made) or newest first (DESC); kept for every document.
+  const [dir, setDir] = useState<'asc' | 'desc'>(() => loadLocal<'asc' | 'desc'>('notes-panel:dir', 'asc'))
+  const flipDir = (): void => {
+    const next = dir === 'asc' ? 'desc' : 'asc'
+    setDir(next)
+    saveLocal('notes-panel:dir', next)
+  }
+  const latest = (a: Annotation): number => a.updated || a.created
+  const sorted = shown.slice().sort((x, y) => (dir === 'asc' ? latest(x) - latest(y) : latest(y) - latest(x)))
   return (
     <>
       <DocNoteCard key={docNote} text={docNote} onSave={onSaveDocNote} />
@@ -464,12 +488,13 @@ export function NotesPanel({
             />
             {filtering && <span className="note-search-count">{shown.length}/{annotations.length}</span>}
           </div>
+          {annotations.length > 1 && <SortDirButton dir={dir} onFlip={flipDir} />}
           {exportButton?.(shown)}
         </div>
       )}
       {used.length > 1 && <ColorFilter used={used} picked={picked} onToggle={toggle} onClear={() => setColors([])} />}
       {filtering && !shown.length && <div className="empty">{t('Không có ghi chú nào khớp.')}</div>}
-      {shown.map((a) => (
+      {sorted.map((a) => (
         <div key={a.id} className={`note-card ${missing.includes(a.id) ? 'missing' : ''}`} style={{ borderLeftColor: colorCss(a.color) }}>
           <button className="note-card-quote" onClick={() => onGoto(a)} title={t('Đi tới đoạn này')}>
             {a.quote}

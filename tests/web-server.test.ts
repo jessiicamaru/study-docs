@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { BLOCKED, decodeJson, encodeJson, newSecret, underSecret, webIndex, WebServer, type Handler } from '../src/main/web-server'
+import { readFileSync } from 'node:fs'
+import { ALLOWED, PC_ONLY, decodeJson, encodeJson, newSecret, underSecret, webIndex, WebServer, type Handler } from '../src/main/web-server'
 
 describe('web server helpers', () => {
   it('only lets through paths under the exact secret', () => {
@@ -31,8 +32,17 @@ describe('web server helpers', () => {
   })
 
   it('keeps PC-only actions off the phone', () => {
-    for (const c of ['workspace:add', 'doc:reveal', 'settings:set', 'data:import', 'web:set', 'web:newSecret', 'update:install']) expect(BLOCKED.has(c)).toBe(true)
-    for (const c of ['library:get', 'notes:save', 'notes:review', 'doc:readBinary', 'capture:save']) expect(BLOCKED.has(c)).toBe(false)
+    for (const c of ['workspace:add', 'doc:reveal', 'settings:set', 'data:import', 'web:set', 'web:newSecret', 'update:install']) expect(ALLOWED.has(c)).toBe(false)
+    for (const c of ['library:get', 'notes:save', 'notes:review', 'doc:readBinary', 'capture:save']) expect(ALLOWED.has(c)).toBe(true)
+  })
+
+  it('every call of the app is decided: allowed on the phone, or kept to the PC', () => {
+    const main = readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8')
+    const channels = [...main.matchAll(/ipcMain\.handle\(\s*'([^']+)'/g)].map((m) => m[1])
+    expect(channels.length).toBeGreaterThan(50)
+    const undecided = channels.filter((c) => !ALLOWED.has(c) && !PC_ONLY.has(c))
+    expect(undecided).toEqual([])
+    expect([...ALLOWED].filter((c) => PC_ONLY.has(c))).toEqual([])
   })
 })
 
@@ -54,12 +64,12 @@ describe('WebServer', () => {
       rendererDir: dir
     })
     const secret = newSecret()
-    const port = 40000 + Math.floor(Math.random() * 20000)
-    await server.start(port, secret, '127.0.0.1')
-    return { base: `http://127.0.0.1:${port}/s/${secret}/`, secret }
+    // Port 0: the system picks a free one (tests running side by side never clash).
+    await server.start(0, secret, '127.0.0.1')
+    return { base: `http://127.0.0.1:${server.port}/s/${secret}/`, secret }
   }
   const call = (base: string, channel: string, ...args: unknown[]): Promise<Response> =>
-    fetch(`${base}api/invoke`, { method: 'POST', body: encodeJson({ channel, args }) })
+    fetch(`${base}api/invoke`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: encodeJson({ channel, args }) })
 
   it('serves nothing without the secret', async () => {
     const { base } = await start({})
@@ -94,6 +104,28 @@ describe('WebServer', () => {
     expect(Array.from(new Uint8Array(await bin.arrayBuffer()))).toEqual([7, 8, 9])
   })
 
+  it('refuses calls that do not come from the app itself', async () => {
+    let calls = 0
+    const { base } = await start({ 'fs:trash': () => ++calls })
+    const body = encodeJson({ channel: 'fs:trash', args: ['r/a.md'] })
+    const host = new URL(base).host
+    const post = (headers: Record<string, string>): Promise<Response> => fetch(`${base}api/invoke`, { method: 'POST', headers, body })
+    // A form or a "simple" fetch from a document page: no JSON type.
+    expect((await post({ 'Content-Type': 'text/plain' })).status).toBe(403)
+    expect((await post({})).status).toBe(403)
+    // From a sandboxed document page, or another site.
+    expect((await post({ 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403)
+    expect((await post({ 'Content-Type': 'application/json', Origin: 'null' })).status).toBe(403)
+    expect((await post({ 'Content-Type': 'application/json', Origin: 'http://evil.test' })).status).toBe(403)
+    expect(calls).toBe(0)
+    // The app's own page.
+    expect((await post({ 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', Origin: `http://${host}` })).status).toBe(200)
+    expect(calls).toBe(1)
+    // Events: only for the app's page too.
+    const ev = await fetch(`${base}api/events`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })
+    expect(ev.status).toBe(403)
+  })
+
   it('serves documents in a sandbox of their own', async () => {
     const { base } = await start({})
     const res = await fetch(`${base}doc/r/a.html`)
@@ -105,6 +137,7 @@ describe('WebServer', () => {
     const { base } = await start({ 'library:get': () => 1 })
     const port = Number(new URL(base).port)
     await server!.start(port, newSecret(), '127.0.0.1')
+    expect(server!.port).toBe(port)
     expect((await call(base, 'library:get')).status).toBe(404)
   })
 })

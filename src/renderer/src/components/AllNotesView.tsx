@@ -6,8 +6,8 @@ import { useMemo, useState } from 'react'
 import type { Annotation, DocEntry, DocMeta, HighlightColor } from '../../../shared/types'
 import { t, getLanguage } from '../../../shared/i18n'
 import { kindLabel, loadLocal, saveLocal } from '../lib/docs'
-import { collectNotes, filterNotes, NO_FILTER, orderNotes, type DateRange, type NotesFilter, type NotesOrder } from '../lib/all-notes'
-import { ColorFilter, HIGHLIGHT_COLORS, NoteText, colorCss } from './Annotations'
+import { collectNotes, filterNotes, NO_FILTER, orderNotes, type DateRange, type NotesFilter, type NotesOrder, type SortDir } from '../lib/all-notes'
+import { ColorFilter, HIGHLIGHT_COLORS, NoteText, SortDirButton, colorCss } from './Annotations'
 import ExportNotesButton from './ExportNotesButton'
 
 interface Props {
@@ -45,6 +45,13 @@ export default function AllNotesView({ docs, notes, meta, onOpen, onStartReview,
     setOrderState(o)
     saveLocal('all-notes:order', o)
   }
+  // Newest first (DESC) or oldest first (ASC), for both ways of listing.
+  const [dir, setDirState] = useState<SortDir>(() => loadLocal<SortDir>('all-notes:dir', 'desc'))
+  const flipDir = (): void => {
+    const next: SortDir = dir === 'desc' ? 'asc' : 'desc'
+    setDirState(next)
+    saveLocal('all-notes:dir', next)
+  }
 
   const all = useMemo(() => collectNotes(docs, notes), [docs, notes])
   // A document picked earlier that has no notes any more (or is gone) no longer filters.
@@ -55,7 +62,7 @@ export default function AllNotesView({ docs, notes, meta, onOpen, onStartReview,
   }, [all])
   const active: NotesFilter = docsWithNotes.some((d) => d.doc.path === filter.doc) ? filter : { ...filter, doc: '' }
   const { items, colorCounts } = useMemo(() => filterNotes(all, active), [all, active])
-  const groups = useMemo(() => orderNotes(items, order), [items, order])
+  const groups = useMemo(() => orderNotes(items, order, dir), [items, order, dir])
   const used = HIGHLIGHT_COLORS.map((c) => ({ ...c, count: colorCounts[c.id] ?? 0 })).filter((c) => c.count > 0 || active.colors.includes(c.id))
   const filtering = active.query.trim() !== '' || active.colors.length > 0 || active.doc !== '' || active.range !== 'all' || active.withNote
   const toggleColor = (c: HighlightColor): void =>
@@ -126,9 +133,10 @@ export default function AllNotesView({ docs, notes, meta, onOpen, onStartReview,
                 {t('Theo tài liệu')}
               </button>
               <button className={order === 'newest' ? 'active' : ''} aria-pressed={order === 'newest'} onClick={() => setOrder('newest')}>
-                {t('Mới nhất')}
+                {t('Theo thời gian')}
               </button>
             </div>
+            <SortDirButton dir={dir} onFlip={flipDir} />
             {filtering && (
               <button className="btn small" onClick={() => setFilter({ ...NO_FILTER })}>
                 {t('Bỏ lọc')}
