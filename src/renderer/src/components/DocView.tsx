@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isNarrowNow } from '../lib/web-api'
 import type { Annotation, Bookmark, DocEntry, DocMeta, HighlightColor, Pronunciation, TranslateResult } from '../../../shared/types'
 import { errorMessage, loadLocal, saveLocal, STATUSES } from '../lib/docs'
 import { inActivePane } from '../lib/panes'
@@ -82,7 +83,8 @@ export default function DocView(props: Props) {
   const [rawDraft, setRawDraft] = useState<string | null>(null)
   const [outline, setOutline] = useState<OutlineItem[]>([])
   const [activeHeading, setActiveHeading] = useState(-1)
-  const [outlineOpen, setOutlineOpen] = useState(() => loadLocal('outline-open', true))
+  // On a phone the panel covers the page, so it starts closed there.
+  const [outlineOpen, setOutlineOpen] = useState(() => !isNarrowNow() && loadLocal('outline-open', true))
   const [exporting, setExporting] = useState(false)
   // HTML edit mode: the link being typed (Ctrl+K or the toolbar), null when closed.
   const [linkInput, setLinkInput] = useState<string | null>(null)
@@ -611,7 +613,7 @@ export default function DocView(props: Props) {
             </div>
             <TagEditor tags={meta.tags} allTags={props.allTags} onChange={(tags) => onUpdateMeta({ tags })} />
             <div className="spacer" />
-            {doc.kind !== 'sheet' && <button className={`btn ${showOutline ? 'active' : ''}`} onClick={toggleOutline} disabled={mode !== 'view'} title={t('Hiện/ẩn mục lục và ghi chú')}>{t('Mục lục')}{annotations.length > 0 && t(' · {0} ghi chú', { 0: annotations.length })}
+            {doc.kind !== 'sheet' && <button className={`btn ${showOutline ? 'active' : ''}`} onClick={toggleOutline} disabled={mode !== 'view'} title={t('Hiện/ẩn mục lục và ghi chú')}>{t('Mục lục')}{annotations.length > 0 && <span className="outline-count">{t(' · {0} ghi chú', { 0: annotations.length })}</span>}
             </button>}
             {doc.kind === 'md' && (
               <button className="btn primary-soft" onClick={() => setMode('write')} disabled={mode === 'raw'} title={t('Viết và định dạng bài (Markdown, xem trước ngay khi gõ)')}>
@@ -670,7 +672,15 @@ export default function DocView(props: Props) {
             />
           )}
           {showOutline && doc.kind !== 'sheet' && (
-            <nav className="outline" aria-label={t('Mục lục và ghi chú')}>
+            <nav
+              className="outline"
+              aria-label={t('Mục lục và ghi chú')}
+              onClick={(e) => {
+                // On a phone: going to a place closes the panel so the page shows.
+                if (isNarrowNow() && (e.target as Element).closest('.outline-item, .note-card-quote, .bookmark-go')) toggleOutline()
+              }}
+            >
+              <button className="sheet-handle" aria-label={t('Đóng')} onClick={toggleOutline} />
               <div className="panel-tabs" role="tablist">
                 <button role="tab" aria-selected={panelTab === 'outline'} className={panelTab === 'outline' ? 'active' : ''} onClick={() => showPanelTab('outline')}>{t('Mục lục')}</button>
                 <button role="tab" aria-selected={panelTab === 'notes'} className={panelTab === 'notes' ? 'active' : ''} onClick={() => showPanelTab('notes')}>{t('Ghi chú')}{annotations.length > 0 && ` (${annotations.length})`}

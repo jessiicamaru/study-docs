@@ -94,9 +94,13 @@ export function installWebApi(): void {
   api.setUnsaved = () => {}
   ;(window as unknown as { api: DocsApi }).api = api
   document.documentElement.classList.add('web')
+  // A finger, not a mouse: bigger targets and swipes (see styles.css, EpubView).
+  if (matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('touch')
 }
 
 const NARROW = '(max-width: 760px)'
+/** Phone-sized screen right now (for a starting value; useNarrow follows changes). */
+export const isNarrowNow = (): boolean => typeof matchMedia === 'function' && matchMedia(NARROW).matches
 /** True on a phone-sized screen (the sidebar becomes a drawer). */
 export function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia(NARROW).matches)

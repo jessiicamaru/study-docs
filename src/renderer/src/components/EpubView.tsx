@@ -175,6 +175,37 @@ function applyTheme(rendition: Rendition): void {
   rendition.themes.override('background', css('--paper'))
   rendition.themes.override('font-family', css('--read-font') || 'inherit')
   rendition.themes.fontSize(css('--read-size') || '16px')
+  for (const c of rendition.getContents() as unknown as { document: Document }[]) styleChapter(c.document)
+}
+
+/** The app's page colour is dark (dark theme). */
+function darkPaper(): boolean {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:absolute;visibility:hidden;background:var(--paper)'
+  document.body.appendChild(probe)
+  const m = /(\d+)\D+(\d+)\D+(\d+)/.exec(getComputedStyle(probe).backgroundColor)
+  probe.remove()
+  return !!m && 0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3] < 110
+}
+
+/**
+ * Styles of our own in a chapter. In the dark theme, the book's own colours (black headings,
+ * grey quotes, white boxes) would be unreadable on the dark page, so text takes the page colour.
+ * On a touch screen the page does not move with the finger: a swipe turns it (see below).
+ */
+function styleChapter(doc: Document): void {
+  let el = doc.getElementById('sd-reader') as HTMLStyleElement | null
+  if (!el) {
+    el = doc.createElement('style')
+    el.id = 'sd-reader'
+    ;(doc.head ?? doc.documentElement).appendChild(el)
+  }
+  const dark = darkPaper()
+  el.textContent =
+    'html { touch-action: pan-y pinch-zoom; -webkit-text-size-adjust: 100%; }' +
+    (dark
+      ? `body *:not(a):not(a *) { color: inherit !important; } body * { background-color: transparent !important; } a, a * { color: ${css('--accent')} !important; }`
+      : '')
 }
 
 const EpubView = forwardRef<ReaderHandle, Props>(function EpubView(props, ref) {
@@ -312,6 +343,53 @@ const EpubView = forwardRef<ReaderHandle, Props>(function EpubView(props, ref) {
       else prev()
     }
     hostRef.current!.addEventListener('wheel', onWheel, { passive: true })
+    // A finger: swipe left/right to turn the page; on a phone, a tap near the left or right
+    // edge does too (like a book app). Text selection (long press) is left alone.
+    const addSwipe = (target: Document | HTMLElement): void => {
+      let x0 = 0
+      let y0 = 0
+      let t0 = 0
+      let multi = false
+      target.addEventListener(
+        'touchstart',
+        (e) => {
+          const te = e as TouchEvent
+          multi = te.touches.length > 1
+          x0 = te.touches[0].clientX
+          y0 = te.touches[0].clientY
+          t0 = Date.now()
+        },
+        { passive: true }
+      )
+      target.addEventListener('touchend', (e) => {
+        const te = e as TouchEvent
+        if (multi || te.touches.length) return
+        const doc = target instanceof Document ? target : document
+        const sel = doc.getSelection()
+        if (sel && !sel.isCollapsed) return
+        const dx = te.changedTouches[0].clientX - x0
+        const dy = te.changedTouches[0].clientY - y0
+        const quick = Date.now() - t0
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5 && quick < 900) {
+          if (dx < 0) next()
+          else prev()
+          return
+        }
+        if (Math.abs(dx) > 10 || Math.abs(dy) > 10 || quick > 350 || !document.documentElement.classList.contains('touch')) return
+        if ((te.target as Element | null)?.closest?.('a, button, input, textarea')) return
+        // Where the tap was on the reader (a chapter's frame is wider than the page shown).
+        const host = hostRef.current!.getBoundingClientRect()
+        const frame = target instanceof Document ? (target.defaultView?.frameElement?.getBoundingClientRect().left ?? 0) : 0
+        const x = (frame + te.changedTouches[0].clientX - host.left) / host.width
+        if (x < 0.25 || x > 0.75) {
+          e.preventDefault() // no click on what was under the finger
+          if (x < 0.25) prev()
+          else next()
+        }
+      })
+    }
+    // The whole reader, margins included (taps there turn the page too).
+    addSwipe(hostRef.current!.parentElement ?? hostRef.current!)
     // Keys when the focus is in the app rather than in the book.
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement
@@ -502,6 +580,8 @@ const EpubView = forwardRef<ReaderHandle, Props>(function EpubView(props, ref) {
       })
       // Inside each chapter: clicking clears the toolbar; app shortcuts still work.
       r.hooks.content.register((contents: { document: Document }) => {
+        styleChapter(contents.document)
+        addSwipe(contents.document)
         contents.document.addEventListener('mousedown', () => cb.current.onSelection(null))
         contents.document.addEventListener('scroll', () => cb.current.onSelection(null), true)
         contents.document.addEventListener('wheel', onWheel, { passive: true })

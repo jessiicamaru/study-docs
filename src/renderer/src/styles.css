@@ -1394,6 +1394,13 @@ input.sheet-goto { width: 80px; border: 1px solid var(--accent); outline: none; 
 
 /* Phone-sized screens (the app opened on a phone, see Settings → Điện thoại). */
 .drawer-backdrop { display: none; }
+.sheet-handle { display: none; }
+/* In a phone's browser the page itself never moves (no rubber band, no pull to refresh):
+   only the panes inside scroll. */
+html.web, html.web body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+html.web * { -webkit-tap-highlight-color: transparent; }
+html.web .pane, html.web .outline, html.web .sidebar, html.web .doc-list { overscroll-behavior: contain; }
+html.touch .icon-btn { min-width: 40px; min-height: 40px; }
 @media (max-width: 760px) {
   html, body, #root { height: 100dvh; }
   .app, .app.sidebar-hidden { grid-template-columns: 1fr; height: 100dvh; }
@@ -1407,10 +1414,27 @@ input.sheet-goto { width: 80px; border: 1px solid var(--accent); outline: none; 
     flex-direction: row; justify-content: flex-start; padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
     border-right: none; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   }
-  .doc-header { padding: 8px 12px 6px; }
-  .doc-heading h1 { font-size: 16px; }
-  .doc-path { display: none; }
-  .doc-controls { gap: 6px; margin-top: 6px; }
+  /* One row above the page: title, then Mục lục and ⋯. Status, tags, editing and the tab
+     strip stay on the PC; on a phone the page gets the room. */
+  .doc-tabs { display: none; }
+  .doc-header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+  .doc-title-row { flex: 1; min-width: 0; }
+  .history-buttons, .doc-where, .doc-controls > .segmented, .doc-controls > .tag-editor { display: none; }
+  .doc-heading h1 { font-size: 15px; }
+  .doc-controls { flex: none; flex-wrap: nowrap; gap: 6px; margin-top: 0; }
+  .doc-controls > .spacer { display: none; }
+  .doc-controls .btn { padding: 6px 10px; }
+  .outline-count { display: none; }
+  .doc-controls > .btn:not(:first-of-type) { display: none; }
+  .doc-body { padding: 0 6px 6px; }
+  .doc-body.with-outline > .outline { padding-top: 4px; }
+  .sheet-handle {
+    display: block; width: 44px; height: 18px; margin: 0 auto 2px; border: none; background: none; cursor: pointer; position: relative;
+  }
+  .sheet-handle::before { content: ''; position: absolute; left: 6px; right: 6px; top: 7px; height: 5px; border-radius: 3px; background: var(--line); }
+  .epub-view .epub-host { margin: 4px 4px 0; }
+  .epub-bar { padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); }
+  .epub-bar .icon-btn { width: 48px; height: 40px; }
   .doc-body.split { grid-template-columns: 1fr; }
   /* The outline / notes panel comes up from the bottom over the page. */
   .doc-body.with-outline { display: flex !important; }
