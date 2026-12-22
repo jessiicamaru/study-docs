@@ -14,6 +14,9 @@ export const isWeb = typeof window !== 'undefined' && !(window as { api?: unknow
 /** "/s/<secret>/" (with the trailing slash), or '' in the app window. */
 export const webBase = isWeb ? (/^\/s\/[^/]+\//.exec(location.pathname)?.[0] ?? '/') : ''
 
+/** "/d/<doc key>/", where the PC serves documents (put in the page by webIndex, web-server.ts). */
+export const webDocBase = isWeb && typeof document !== 'undefined' ? (document.querySelector<HTMLMetaElement>('meta[name="doc-base"]')?.content ?? '') : ''
+
 function encode(value: unknown): string {
   return JSON.stringify(value, (_k, v) => {
     if (v instanceof Uint8Array) {

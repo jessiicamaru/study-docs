@@ -5,14 +5,16 @@
 //   http://<this PC>:<port>/s/<secret>/            the app (the built renderer)
 //                          /s/<secret>/api/invoke  a call to window.api (JSON; binary as base64)
 //                          /s/<secret>/api/events  events from the app (server-sent events)
-//                          /s/<secret>/doc/<id>    a document, like doc://library/<id>
+//                          /d/<doc key>/<id>       a document, like doc://library/<id> (read only)
 //
 // Everything is under the secret (32 random bytes): without the link (the QR code in Settings)
-// nothing is served. Off until turned on. Calls that would open a window or act on the PC
+// nothing is served. Documents have a key of their own, made from the secret one way: a script
+// in an .html document can read its own address, and must not find the secret there.
+// Off until turned on. Calls that would open a window or act on the PC
 // itself (choosing files, Explorer, backups, updates, settings) are refused.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -183,13 +185,16 @@ export function localAddresses(): string[] {
 
 export const newSecret = (): string => randomBytes(32).toString('base64url')
 
-/** Whether the request path starts with /s/<secret>/; returns the rest, or null. */
-export function underSecret(urlPath: string, secret: string): string | null {
-  const m = /^\/s\/([^/]+)\/(.*)$/.exec(urlPath)
-  if (!m || !secret) return null
-  const a = Buffer.from(m[1])
+/** The key in the address of documents: it changes with the secret, and does not give it away. */
+export const docKeyOf = (secret: string): string => createHmac('sha256', secret).update('study-docs documents').digest('base64url')
+
+/** Whether the request path starts with /s/<secret>/ (or /d/<doc key>/); returns the rest, or null. */
+export function underSecret(urlPath: string, secret: string, at: 's' | 'd' = 's'): string | null {
+  const m = /^\/([sd])\/([^/]+)\/(.*)$/.exec(urlPath)
+  if (!m || m[1] !== at || !secret) return null
+  const a = Buffer.from(m[2])
   const b = Buffer.from(secret)
-  return a.length === b.length && timingSafeEqual(a, b) ? m[2] : null
+  return a.length === b.length && timingSafeEqual(a, b) ? m[3] : null
 }
 
 /**
@@ -209,6 +214,7 @@ export class WebServer {
   private server: Server | null = null
   private events = new Set<ServerResponse>()
   private secret = ''
+  private docKey = ''
   port = 0
 
   constructor(private readonly opts: WebServerOptions) {}
@@ -221,6 +227,7 @@ export class WebServer {
   async start(port: number, secret: string, host = '0.0.0.0'): Promise<void> {
     await this.stop()
     this.secret = secret
+    this.docKey = docKeyOf(secret)
     const server = createServer((req, res) => void this.handle(req, res))
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
@@ -253,11 +260,15 @@ export class WebServer {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     try {
       const url = new URL(req.url ?? '/', 'http://x')
+      const docId = underSecret(url.pathname, this.docKey, 'd')
+      if (docId !== null) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return this.plain(res, 405, 'Read only')
+        return await this.doc(`doc://library/${docId}${url.search}`, res)
+      }
       const rest = underSecret(url.pathname, this.secret)
       if (rest === null) return this.plain(res, 404, 'Not found')
       if (rest === 'api/invoke' && req.method === 'POST') return await this.invoke(req, res)
       if (rest === 'api/events') return this.subscribe(req, res)
-      if (rest.startsWith('doc/')) return await this.doc(`doc://library/${rest.slice(4)}${url.search}`, res)
       return await this.file(rest || 'index.html', res)
     } catch (err) {
       if (!res.headersSent) this.plain(res, 500, String(err instanceof Error ? err.message : err))
@@ -271,8 +282,8 @@ export class WebServer {
   }
 
   private async invoke(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    // Only the app's own page may call. A document page served under doc/ (an .html from the web)
-    // is on the same address and could POST to ../../api/invoke without knowing the secret:
+    // Only the app's own page may call. A document page (an .html from the web) is on
+    // the same address and could POST to a relative address without knowing the secret:
     // - JSON only: a page elsewhere must ask first (a preflight), which this server never allows;
     // - a browser that says where the call comes from must say it is this page's own address.
     if (!sameOrigin(req)) return this.plain(res, 403, 'Forbidden')
@@ -341,7 +352,7 @@ export class WebServer {
     } catch {
       return this.plain(res, 404, 'Not found')
     }
-    if (path.basename(abs) === 'index.html') body = Buffer.from(webIndex(body.toString('utf8')))
+    if (path.basename(abs) === 'index.html') body = Buffer.from(webIndex(body.toString('utf8'), this.docKey))
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(abs).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': rel.startsWith('assets/') ? 'max-age=31536000, immutable' : 'no-cache' })
     res.end(body)
   }
@@ -349,14 +360,15 @@ export class WebServer {
 
 /**
  * The app page for a browser: documents come from this server ('self') rather than doc://, and
- * the page can be added to the home screen like an app.
+ * the page can be added to the home screen like an app. It is told where documents are (docKey).
  */
-export function webIndex(html: string): string {
+export function webIndex(html: string, docKey: string): string {
   return html
     .replace(/frame-src ([^;"]*)/, "frame-src 'self' $1")
     .replace(/img-src ([^;"]*)/, "img-src 'self' $1")
 .replace(
       '</head>',
-      '    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n    <meta name="apple-mobile-web-app-capable" content="yes" />\n    <meta name="mobile-web-app-capable" content="yes" />\n    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />\n    <meta name="apple-mobile-web-app-title" content="Study Docs" />\n    <link rel="apple-touch-icon" href="icon.png" />\n  </head>'
+      `    <meta name="doc-base" content="/d/${docKey}/" />\n` +
+        '    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n    <meta name="apple-mobile-web-app-capable" content="yes" />\n    <meta name="mobile-web-app-capable" content="yes" />\n    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />\n    <meta name="apple-mobile-web-app-title" content="Study Docs" />\n    <link rel="apple-touch-icon" href="icon.png" />\n  </head>'
     )
 }

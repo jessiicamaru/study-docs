@@ -2933,7 +2933,7 @@ try {
   ])
   const phoneErrors = []
   phone.on('pageerror', (e) => phoneErrors.push(String(e)))
-  phone.on('console', (m) => m.type() === 'error' && !m.location().url.includes('/doc/') && phoneErrors.push(m.text()))
+  phone.on('console', (m) => m.type() === 'error' && !m.location().url.includes('/d/') && phoneErrors.push(m.text()))
   await phone.waitForSelector('.app', { timeout: 20000 })
   check(await phone.evaluate(() => document.documentElement.classList.contains('web') && typeof window.api.getLibrary === 'function'), 'the phone page gets window.api over HTTP')
   await phone.waitForSelector('.side-rail')
@@ -2967,6 +2967,21 @@ try {
     return r.status
   })
   check(sneaky === 403, `a call that is not JSON from the app is refused (${sneaky})`)
+  // An .html document opens, and its own scripts cannot find the secret in any address they see.
+  const secretPart = new URL(phoneUrl).pathname.split('/')[2]
+  const phoneHtmlTitle = await phone.evaluate(async () => (await window.api.getLibrary()).docs.find((d) => d.path.endsWith('/Event Sourcing.html')).title)
+  await phone.click('.side-rail .icon-btn >> nth=0')
+  await phone.waitForSelector('.drawer-backdrop')
+  await phone.click(`.doc-list .row.doc >> text=${phoneHtmlTitle}`)
+  await phone.waitForSelector('iframe.html-frame')
+  const phoneFrame = await (await phone.$('iframe.html-frame')).contentFrame()
+  await phoneFrame.waitForSelector('h1', { timeout: 15000 })
+  const pageSees = await phoneFrame.evaluate(() => {
+    let parentUrl = ''
+    try { parentUrl = window.parent.location.href } catch { parentUrl = 'refused' }
+    return { url: location.href, base: document.baseURI, referrer: document.referrer, parentUrl }
+  })
+  check(new URL(pageSees.url).pathname.startsWith('/d/') && !JSON.stringify(pageSees).includes(secretPart) && pageSees.parentUrl === 'refused', 'an HTML document opens on the phone and cannot see the secret')
   await phone.close()
   const webOff = await page.evaluate(() => window.api.setWebAccess(false))
   check(!webOff.running && (await fetch(phoneUrl).then(() => 'answered', () => 'closed')) === 'closed', 'turning it off stops the server')

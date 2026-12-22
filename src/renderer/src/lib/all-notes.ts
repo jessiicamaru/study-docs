@@ -77,6 +77,15 @@ export function filterNotes(all: NoteItem[], f: NotesFilter, now = Date.now()): 
   return { items, colorCounts }
 }
 
+/**
+ * The notes of one document by when they were made, so a note keeps its place when it is
+ * edited or recoloured.
+ */
+export function byCreated<T extends { created: number }>(list: T[], dir: SortDir): T[] {
+  const sign = dir === 'asc' ? 1 : -1
+  return list.slice().sort((x, y) => sign * (x.created - y.created))
+}
+
 export interface NoteGroup {
   /** null: one list across documents (newest first). */
   doc: DocEntry | null

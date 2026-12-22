@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
-import { ALLOWED, PC_ONLY, decodeJson, encodeJson, newSecret, underSecret, webIndex, WebServer, type Handler } from '../src/main/web-server'
+import { ALLOWED, PC_ONLY, decodeJson, docKeyOf, encodeJson, newSecret, underSecret, webIndex, WebServer, type Handler } from '../src/main/web-server'
 
 describe('web server helpers', () => {
   it('only lets through paths under the exact secret', () => {
@@ -25,7 +25,8 @@ describe('web server helpers', () => {
   })
 
   it('makes the page usable from a phone home screen', () => {
-    const html = webIndex(`<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' doc: data:; frame-src doc: blob:" /></head>`)
+    const html = webIndex(`<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' doc: data:; frame-src doc: blob:" /></head>`, 'KEY')
+    expect(html).toContain('<meta name="doc-base" content="/d/KEY/" />')
     expect(html).toContain("frame-src 'self' doc: blob:")
     expect(html).toContain('name="viewport"')
     expect(html).toContain('apple-mobile-web-app-capable')
@@ -127,10 +128,28 @@ describe('WebServer', () => {
   })
 
   it('serves documents in a sandbox of their own', async () => {
-    const { base } = await start({})
-    const res = await fetch(`${base}doc/r/a.html`)
+    const { base, secret } = await start({})
+    const res = await fetch(new URL(`/d/${docKeyOf(secret)}/r/a.html`, base))
     expect(await res.text()).toBe('doc /r/a.html')
     expect(res.headers.get('content-security-policy')).toContain('sandbox')
+  })
+
+  it('gives documents a key that is not the secret, and only opens documents', async () => {
+    const { base, secret } = await start({ 'library:get': () => 1 })
+    const key = docKeyOf(secret)
+    expect(key).not.toContain(secret)
+    expect(docKeyOf(newSecret())).not.toBe(key)
+    const at = (p: string): URL => new URL(p, base)
+    // The page tells the app where documents are.
+    expect(await (await fetch(base)).text()).toContain(`content="/d/${key}/"`)
+    // The document key opens neither the app nor its calls; the secret is not a document key.
+    const json = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: encodeJson({ channel: 'library:get', args: [] }) }
+    expect((await fetch(at(`/s/${key}/`))).status).toBe(404)
+    expect((await fetch(at(`/s/${key}/api/invoke`), json)).status).toBe(404)
+    expect((await fetch(at(`/d/${key}/api/invoke`), json)).status).toBe(405)
+    expect((await fetch(at(`/d/${secret}/r/a.html`))).status).toBe(404)
+    // The old address, with the secret in it, is gone.
+    expect((await fetch(`${base}doc/r/a.html`)).status).toBe(404)
   })
 
   it('stops answering after a new secret', async () => {

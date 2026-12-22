@@ -12,6 +12,7 @@ import { t } from '../../../shared/i18n'
 import { confirmDialog } from '../lib/ask'
 import { foldAccents } from '../../../shared/text'
 import { loadLocal, saveLocal } from '../lib/docs'
+import { byCreated } from '../lib/all-notes'
 
 /** A note shown as Markdown. */
 export function NoteText({ text, className }: { text: string; className: string }) {
@@ -469,8 +470,7 @@ export function NotesPanel({
     setDir(next)
     saveLocal('notes-panel:dir', next)
   }
-  const latest = (a: Annotation): number => a.updated || a.created
-  const sorted = shown.slice().sort((x, y) => (dir === 'asc' ? latest(x) - latest(y) : latest(y) - latest(x)))
+  const sorted = byCreated(shown, dir)
   return (
     <>
       <DocNoteCard key={docNote} text={docNote} onSave={onSaveDocNote} />

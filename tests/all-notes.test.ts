@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Annotation, DocEntry } from '../src/shared/types'
-import { collectNotes, filterNotes, NO_FILTER, orderNotes, rangeStart } from '../src/renderer/src/lib/all-notes'
+import { byCreated, collectNotes, filterNotes, NO_FILTER, orderNotes, rangeStart } from '../src/renderer/src/lib/all-notes'
 
 const doc = (path: string, name: string): DocEntry => ({ path, name, kind: 'markdown' }) as unknown as DocEntry
 const DAY = 86_400_000
@@ -66,5 +66,11 @@ describe('all notes', () => {
     const byDocDesc = orderNotes(all, 'doc', 'desc')
     expect(byDocDesc.map((g) => g.doc?.name)).toEqual(['React useEffect', 'Mạng máy tính'])
     expect(byDocDesc[1].items.map((i) => i.a.quote)).toEqual(['Tầng liên kết', 'Định tuyến'])
+  })
+
+  it('keeps the notes of a document in the order they were made, edited or not', () => {
+    const list = [{ id: 'b', created: 2, updated: 2 }, { id: 'a', created: 1, updated: 99 }]
+    expect(byCreated(list, 'asc').map((n) => n.id)).toEqual(['a', 'b'])
+    expect(byCreated(list, 'desc').map((n) => n.id)).toEqual(['b', 'a'])
   })
 })

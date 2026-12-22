@@ -1,6 +1,6 @@
 // Small helpers used across the UI.
 
-import { isWeb, webBase } from './web-api'
+import { isWeb, webDocBase } from './web-api'
 import { DEFAULT_META, type DocEntry, type DocMeta, type StudyStatus } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 
@@ -64,16 +64,16 @@ export function pinnedDocs<T extends { path: string }>(docs: T[], meta: Record<s
 /** URL the main process serves a document at (see protocol.handle in src/main/index.ts). */
 export function docUrl(path: string): string {
   const rel = path.split('/').map(encodeURIComponent).join('/')
-  // In a phone's browser, the PC serves documents under the page's own address.
-  return isWeb ? `${location.origin}${webBase}doc/${rel}` : 'doc://library/' + rel
+  // In a phone's browser, the PC serves documents under an address with a key of its own.
+  return isWeb ? `${location.origin}${webDocBase}${rel}` : 'doc://library/' + rel
 }
 
 /** Inverse of docUrl: returns the library-relative path and #hash, or null for non-library URLs. */
 export function parseDocUrl(url: string): { path: string; hash: string } | null {
   try {
     const u = new URL(url)
-    if (isWeb && u.origin === location.origin && u.pathname.startsWith(`${webBase}doc/`)) {
-      return { path: decodeURIComponent(u.pathname.slice(webBase.length + 4)), hash: decodeURIComponent(u.hash.replace(/^#/, '')) }
+    if (isWeb && webDocBase && u.origin === location.origin && u.pathname.startsWith(webDocBase)) {
+      return { path: decodeURIComponent(u.pathname.slice(webDocBase.length)), hash: decodeURIComponent(u.hash.replace(/^#/, '')) }
     }
     if (u.protocol !== 'doc:') return null
     return {
